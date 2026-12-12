@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-en="3D Explosion Lab">3D 爆発ラボ</title>
+<meta name="description" content="奥へ飛びながら敵機を撃つ3Dシューティング風のデモ。爆発の横を通り抜け、残った煙の中を突き抜ける。">
+<style>
+:root{color-scheme:dark;--ink:#eef0f4;--dim:#a9b0bf;--glass:rgba(12,14,24,.74);--line:rgba(220,230,255,.14);--acc:#ffb347}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0d16;color:var(--ink);font:14px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+#haze{position:fixed;inset:0;pointer-events:none;opacity:0;background:rgb(80,78,80)}
+.g{position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+header{left:16px;top:16px;max-width:390px;padding:12px 16px}
+header .eyebrow{margin:0;font-size:10px;letter-spacing:.2em;color:var(--acc)}
+header h1{margin:2px 0 4px;font-size:20px}
+header p{margin:0;color:var(--dim);font-size:12px}
+#panel{right:16px;top:16px;width:256px;padding:10px 14px;max-height:calc(100% - 32px);overflow:auto}
+#panel summary{cursor:pointer;font-weight:700;list-style:none}
+#panel summary::before{content:"▸ ";color:var(--acc)}#panel[open] summary::before{content:"▾ "}
+#panel h2{margin:12px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--dim);font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{flex:1 1 auto;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#1b1206;font-weight:700}
+.row{display:flex;align-items:center;gap:8px;font-size:12px}.row input{flex:1;accent-color:var(--acc)}.row output{width:48px;text-align:right;color:var(--dim)}
+.chk{display:flex;align-items:center;gap:6px;font-size:12px;margin:3px 0;cursor:pointer}.chk input{accent-color:var(--acc)}
+.layers{display:grid;grid-template-columns:1fr 1fr;column-gap:6px}
+.keys{margin:10px 0 0;color:var(--dim);font-size:11px}
+#stats{position:fixed;left:16px;bottom:12px;font:11px/1 ui-monospace,Menlo,monospace;color:rgba(220,225,240,.6);pointer-events:none}
+.tag{position:fixed;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;font-size:12px;letter-spacing:.1em;pointer-events:none}
+#slowTag{top:16px;background:rgba(255,179,71,.18);border:1px solid rgba(255,179,71,.5);color:var(--acc)}
+#smokeTag{top:50px;background:rgba(200,200,205,.16);border:1px solid rgba(220,220,225,.4);color:#e6e6ea}
+.tag[hidden]{display:none}
+#boss{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:260px;height:5px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;pointer-events:none}
+#boss i{display:block;height:100%;width:100%;background:#ff6a4a}#boss[hidden]{display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none}
+@media(max-width:640px){header{max-width:calc(100% - 32px);padding:8px 12px}header p{display:none}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="奥へ飛ぶ3Dシューティングの爆発デモ" data-en-aria-label="3D into-the-screen shooter explosion demo"></canvas>
+<div id="haze"></div>
+<header class="g">
+ <p class="eyebrow">EXPLOSION LAB · 3D</p>
+ <h1 data-en="3D Explosion Lab">3D 爆発ラボ</h1>
+ <p data-en="Fly into the screen and shoot down enemies. Pass right beside the explosions and punch through the smoke they leave behind. Click to set off an explosion ahead.">奥へ飛びながら敵機を撃ち落とします。爆発のすぐ横を通り抜け、残った煙の中を突き抜けます。クリックすると、その方向の前方で爆発します。</p>
+</header>
+<details id="panel" class="g" open>
+ <summary data-en="Explosion settings">爆発の設定</summary>
+ <h2 data-en="View">視点</h2>
+ <div class="seg" id="views">
+  <button data-v="chase" aria-pressed="true" data-en="Behind">後方</button>
+  <button data-v="cockpit" aria-pressed="false" data-en="Cockpit">コックピット</button>
+ </div>
+ <h2 data-en="Flight">飛び方</h2>
+ <label class="chk"><input type="checkbox" id="thru" checked><span data-en="Fly into the smoke">煙に突っ込む</span></label>
+ <label class="chk"><input type="checkbox" id="auto" checked><span data-en="Auto demo (enemies and fighter)">自動デモ（敵機と自機）</span></label>
+ <div class="row"><span data-en="Speed">速さ</span><input id="speed" type="range" min="20" max="140" step="5" value="60"><output id="speedV">60 m/s</output></div>
+ <h2 data-en="Type (on click)">種類（クリック時）</h2>
+ <div class="seg" id="types">
+  <button data-t="small" aria-pressed="false" data-en="Small">小型機</button>
+  <button data-t="large" aria-pressed="true" data-en="Large">大型機</button>
+  <button data-t="chain" aria-pressed="false" data-en="Boss chain">ボス連鎖</button>
+ </div>
+ <h2 data-en="Color">色</h2>
+ <div class="seg" id="palettes">
+  <button data-p="fire" aria-pressed="true" data-en="Fire">炎</button>
+  <button data-p="plasma" aria-pressed="false" data-en="Plasma">プラズマ</button>
+  <button data-p="toxic" aria-pressed="false" data-en="Toxic">毒ガス</button>
+ </div>
+ <h2 data-en="Size">大きさ</h2>
+ <div class="row"><input id="size" type="range" min="0.5" max="2" step="0.1" value="1"><output id="sizeV">1.0×</output></div>
+ <h2 data-en="Layers">層</h2>
+ <div class="layers">
+  <label class="chk"><input type="checkbox" data-l="flash" checked><span data-en="Flash &amp; light">閃光・光</span></label>
+  <label class="chk"><input type="checkbox" data-l="ring" checked><span data-en="Shockwave">衝撃波</span></label>
+  <label class="chk"><input type="checkbox" data-l="fire" checked><span data-en="Fireball">火球</span></label>
+  <label class="chk"><input type="checkbox" data-l="sparks" checked><span data-en="Sparks">火花</span></label>
+  <label class="chk"><input type="checkbox" data-l="debris" checked><span data-en="Debris">破片</span></label>
+  <label class="chk"><input type="checkbox" data-l="smoke" checked><span data-en="Smoke">煙</span></label>
+  <label class="chk"><input type="checkbox" data-l="embers" checked><span data-en="Embers">残り火</span></label>
+ </div>
+ <h2 data-en="Display">表示</h2>
+ <label class="chk"><input type="checkbox" id="shake" checked><span data-en="Camera shake">画面の揺れ</span></label>
+ <label class="chk"><input type="checkbox" id="slow"><span data-en="Slow motion (S)">スロー再生（S）</span></label>
+ <label class="chk"><input type="checkbox" id="hazeOn" checked><span data-en="Haze inside smoke">煙の中で視界をかすませる</span></label>
+ <p class="keys" data-en="Click / tap: explode ahead　1–3: type　S: slow motion　C: view　Drag nothing — the fighter flies itself">クリック・タップ：前方で爆発　1〜3：種類　S：スロー　C：視点切り替え</p>
+</details>
+<div id="slowTag" class="tag" hidden>SLOW ×0.2</div>
+<div id="smokeTag" class="tag" hidden data-en="IN SMOKE">煙の中</div>
+<div id="boss" hidden><i id="bossBar"></i></div>
+<div id="stats"></div>
+<div id="load" data-en="Preparing the sky…">空を準備しています…</div>
+<script src="lang.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// lang.js が読めなかったとき（ファイル単体で開いたときなど）は日本語のまま動かす
+const SITE_EN=!!window.SITE_EN,tr=window.tr||(ja=>ja);
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('load').textContent=tr('three.js を読み込めませんでした（ネット接続が必要です）','Could not load three.js (an internet connection is needed)');throw Error('THREE missing')}
+const rand=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const easeOut=t=>1-(1-t)*(1-t),easeOutCubic=t=>1-Math.pow(1-t,3);
+const V3=THREE.Vector3;
+
+/* ---------- three.js 基本 ---------- */
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
+const scene=new THREE.Scene();
+const FOG_COLOR=new THREE.Color('#9a6f6a'),FOG_NEAR=140,FOG_FAR=1100;
+scene.fog=new THREE.Fog(FOG_COLOR,FOG_NEAR,FOG_FAR);
+const camera=new THREE.PerspectiveCamera(62,1,.1,3000);
+function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+// 夕暮れの空（正面の地平線に沈む太陽）
+const SUN_DIR=new V3(-.25,.16,-1).normalize();
+const sky=new THREE.Mesh(new THREE.SphereGeometry(2000,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uSun:{value:SUN_DIR}},
+ vertexShader:`varying vec3 vDir;void main(){vDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform vec3 uSun;varying vec3 vDir;void main(){float h=vDir.y;
+  vec3 top=vec3(.07,.10,.22),mid=vec3(.42,.36,.52),hor=vec3(.95,.58,.40);
+  vec3 c=mix(hor,mid,smoothstep(0.,.18,h));c=mix(c,top,smoothstep(.15,.6,h));if(h<0.)c=mix(hor*.75,vec3(.35,.24,.24),smoothstep(0.,-.2,h));
+  float s=max(0.,dot(vDir,uSun));c+=vec3(1.,.72,.45)*(pow(s,600.)*3.+pow(s,24.)*.35);gl_FragColor=vec4(c,1.);}`}));
+scene.add(sky);
+scene.add(new THREE.HemisphereLight('#7d8bb8','#3a2a24',.75));
+const sun=new THREE.DirectionalLight('#ffc39a',1.1);sun.position.copy(SUN_DIR).multiplyScalar(100);scene.add(sun);scene.add(sun.target);
+
+// 地面：カメラについて動かし、模様だけずらして止まって見せる
+const GROUND_Y=-30,GROUND_SIZE=4000,GROUND_TILE=80;
+const groundTex=(()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+ x.fillStyle='#4a3a33';x.fillRect(0,0,256,256);
+ for(let i=0;i<900;i++){x.fillStyle=`rgba(${Math.random()<.5?20:120},${Math.random()<.5?14:90},10,${Math.random()*.12})`;const r=Math.random()*10+1;x.beginPath();x.arc(Math.random()*256,Math.random()*256,r,0,7);x.fill()}
+ x.strokeStyle='rgba(255,190,140,.16)';x.lineWidth=2;x.strokeRect(1,1,254,254);
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(GROUND_SIZE/GROUND_TILE,GROUND_SIZE/GROUND_TILE);t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t})();
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE,GROUND_SIZE),new THREE.MeshStandardMaterial({map:groundTex,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.position.y=GROUND_Y;scene.add(ground);
+// 速さが分かるように岩の柱を並べる
+const ROCKS=180,ROCK_SPAN_X=900,ROCK_SPAN_Z=1800;
+const rockMesh=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,5),new THREE.MeshStandardMaterial({color:'#5a4239',roughness:.95,flatShading:true}),ROCKS);
+const rocks=Array.from({length:ROCKS},()=>({x:(Math.random()<.5?-1:1)*rand(75,ROCK_SPAN_X/2),z:rand(-ROCK_SPAN_Z,0),r:rand(3,10),h:rand(12,55),rot:rand(0,6)}));
+scene.add(rockMesh);
+const dummy=new THREE.Object3D();
+
+/* ---------- 粒子用のテクスチャ（2×2 のアトラス） ---------- */
+function atlas(draw){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+ // three.js のテクスチャは上下反転するので、タイル0は左下
+ for(let i=0;i<4;i++){x.save();x.translate((i%2)*128,(1-Math.floor(i/2))*128);draw(x,i);x.restore()}
+ const t=new THREE.CanvasTexture(c);return t}
+function blob(x,cx,cy,r,a,inner=1){const g=x.createRadialGradient(cx,cy,0,cx,cy,r);g.addColorStop(0,`rgba(255,255,255,${a*inner})`);g.addColorStop(.45,`rgba(255,255,255,${a*.5})`);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()}
+let seed=7;const srnd=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+const glowAtlas=atlas((x,i)=>{
+ if(i===0)blob(x,64,64,62,1);
+ else if(i===1){x.lineWidth=7;for(let k=0;k<3;k++){x.strokeStyle=`rgba(255,255,255,${.35-k*.1})`;x.lineWidth=7+k*8;x.beginPath();x.arc(64,64,52,0,7);x.stroke()}}
+ else if(i===2){for(let k=0;k<10;k++){const a=srnd()*7,d=srnd()*22;blob(x,64+Math.cos(a)*d,64+Math.sin(a)*d,22+srnd()*20,.55)}}
+ else{blob(x,64,64,62,1);x.globalCompositeOperation='lighter';for(const [w,h] of[[124,5],[5,124]]){const g=x.createLinearGradient(64-w/2,64-h/2,64+w/2,64+h/2);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,.9)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(64-w/2,64-h/2,w,h)}}
+});
+const smokeAtlas=atlas((x,i)=>{
+ seed=1000+i*97;
+ for(let k=0;k<12;k++){const a=srnd()*7,d=srnd()*26,r=18+srnd()*18;const g=x.createRadialGradient(64+Math.cos(a)*d,64+Math.sin(a)*d,0,64+Math.cos(a)*d,64+Math.sin(a)*d,r);
+  const v=200+srnd()*55|0;g.addColorStop(0,`rgba(${v},${v},${v},.5)`);g.addColorStop(.6,`rgba(${v},${v},${v},.25)`);g.addColorStop(1,`rgba(${v},${v},${v},0)`);x.fillStyle=g;x.beginPath();x.arc(64+Math.cos(a)*d,64+Math.sin(a)*d,r,0,7);x.fill()}
+});
+
+/* ---------- 板ポリ（常にカメラを向く）を大量に描く仕組み ---------- */
+function instanced(attrs,cap){
+ const base=new THREE.PlaneGeometry(1,1),g=new THREE.InstancedBufferGeometry();
+ g.index=base.index;g.setAttribute('position',base.attributes.position);g.setAttribute('uv',base.attributes.uv);
+ const b={};for(const [name,size] of attrs){const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*size),size);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute(name,a);b[name]=a.array}
+ g.instanceCount=0;return{g,b,cap,n:0,attrs};
+}
+function finish(sys){sys.g.instanceCount=sys.n;for(const [name] of sys.attrs)sys.g.attributes[name].needsUpdate=true}
+const BILL_VS=`
+attribute vec3 iPos;attribute float iSize;attribute float iRot;attribute vec4 iColor;attribute float iTile;
+uniform vec3 uLP[4];uniform vec3 uLC[4];
+varying vec2 vUv;varying vec4 vColor;varying float vDepth;varying vec2 vQ;varying float vSize;varying vec3 vLit;
+void main(){
+ vec4 mv=modelViewMatrix*vec4(iPos,1.);
+ float c=cos(iRot),s=sin(iRot);vec2 q=position.xy;vec2 r=vec2(c*q.x-s*q.y,s*q.x+c*q.y);
+ mv.xy+=r*iSize;vDepth=-mv.z;vSize=iSize;vQ=r*2.;
+ vUv=(uv+vec2(mod(iTile,2.),floor(iTile/2.)))*.5;vColor=iColor;
+ vec3 lit=vec3(0.);for(int i=0;i<4;i++){vec3 d=uLP[i]-iPos;lit+=uLC[i]/(1.+dot(d,d)/900.);}vLit=lit;
+ gl_Position=projectionMatrix*mv;
+}`;
+const lightUniforms={uLP:{value:[0,1,2,3].map(()=>new V3(0,-999,0))},uLC:{value:[0,1,2,3].map(()=>new V3())}};
+const fogUniforms={uFogColor:{value:FOG_COLOR},uFogNear:{value:FOG_NEAR},uFogFar:{value:FOG_FAR}};
+// 火・閃光：加算合成（重なるほど明るい）。カメラの直前ではふっと消える。
+const glowSys=instanced([['iPos',3],['iSize',1],['iRot',1],['iColor',4],['iTile',1]],5000);
+const glowMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{map:{value:glowAtlas},...lightUniforms,...fogUniforms},vertexShader:BILL_VS,
+ fragmentShader:`uniform sampler2D map;uniform float uFogNear,uFogFar;varying vec2 vUv;varying vec4 vColor;varying float vDepth;varying float vSize;
+ void main(){vec4 t=texture2D(map,vUv);float near=smoothstep(.3,.3+vSize*.5,vDepth);float fog=1.-.8*smoothstep(uFogNear,uFogFar,vDepth);
+  gl_FragColor=vec4(vColor.rgb*t.rgb,t.a*vColor.a*near*fog);}`});
+const glowObj=new THREE.Mesh(glowSys.g,glowMat);glowObj.frustumCulled=false;glowObj.renderOrder=3;scene.add(glowObj);
+// 煙：通常の合成。奥から順に並べ替えて描き、太陽と爆発の光で陰影をつける。
+const smokeSys=instanced([['iPos',3],['iSize',1],['iRot',1],['iColor',4],['iTile',1]],4000);
+const smokeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{map:{value:smokeAtlas},uLight:{value:new THREE.Vector2(0,1)},uAmb:{value:new V3(.95,.86,.86)},...lightUniforms,...fogUniforms},vertexShader:BILL_VS,
+ fragmentShader:`uniform sampler2D map;uniform vec2 uLight;uniform vec3 uAmb;uniform vec3 uFogColor;uniform float uFogNear,uFogFar;
+ varying vec2 vUv;varying vec4 vColor;varying float vDepth;varying vec2 vQ;varying float vSize;varying vec3 vLit;
+ void main(){vec4 t=texture2D(map,vUv);float shade=.6+.4*clamp(dot(vQ,uLight),-1.,1.);
+  vec3 col=vColor.rgb*t.r*uAmb*shade+vLit*.55*t.r;
+  col=mix(col,uFogColor,smoothstep(uFogNear,uFogFar,vDepth));
+  float near=smoothstep(.2,.2+vSize*.45,vDepth);
+  gl_FragColor=vec4(col,t.a*vColor.a*near);}`});
+const smokeObj=new THREE.Mesh(smokeSys.g,smokeMat);smokeObj.frustumCulled=false;smokeObj.renderOrder=2;scene.add(smokeObj);
+// 火花・曳光弾：速度の向きに伸ばした細い板
+const streakSys=instanced([['iPos',3],['iTail',3],['iWidth',1],['iColor',4]],3000);
+const streakMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+ vertexShader:`attribute vec3 iPos;attribute vec3 iTail;attribute float iWidth;attribute vec4 iColor;varying vec2 vP;varying vec4 vColor;varying float vDepth;
+ void main(){vec4 h=modelViewMatrix*vec4(iPos,1.),t=modelViewMatrix*vec4(iTail,1.);vec3 d=h.xyz-t.xyz;
+  vec3 cr=cross(d,normalize(h.xyz));float cl=length(cr);vec3 side=cl>1e-5?cr/cl:vec3(1.,0.,0.);
+  float f=position.y+.5;vec3 p=mix(t.xyz,h.xyz,f)+side*position.x*iWidth;vP=vec2(position.x*2.,f);vColor=iColor;vDepth=-p.z;gl_Position=projectionMatrix*vec4(p,1.);}`,
+ fragmentShader:`varying vec2 vP;varying vec4 vColor;varying float vDepth;void main(){float a=(1.-vP.x*vP.x)*(.25+.75*vP.y)*vColor.a*smoothstep(.2,1.5,vDepth);gl_FragColor=vec4(vColor.rgb,a);}`});
+const streakObj=new THREE.Mesh(streakSys.g,streakMat);streakObj.frustumCulled=false;streakObj.renderOrder=4;scene.add(streakObj);
+
+/* ---------- 色 ---------- */
+const RAMP=24;
+function ramp(stops){const out=[];for(let i=0;i<RAMP;i++){const t=i/(RAMP-1);let k=0;while(k<stops.length-2&&t>stops[k+1][0])k++;const a=stops[k],b=stops[k+1],u=(t-a[0])/(b[0]-a[0]);out.push([0,1,2].map(j=>(a[j+1]+(b[j+1]-a[j+1])*u)/255))}return out}
+const PAL={
+ fire:ramp([[0,255,255,240],[.12,255,236,140],[.35,255,150,45],[.65,200,55,20],[1,70,20,14]]),
+ plasma:ramp([[0,245,255,255],[.18,150,235,255],[.45,70,130,255],[.75,120,50,210],[1,35,12,70]]),
+ toxic:ramp([[0,250,255,225],[.18,200,255,110],[.45,90,220,60],[.75,40,120,40],[1,15,40,20]])
+};
+const palAt=(pal,t)=>PAL[pal][Math.min(RAMP-1,Math.max(0,Math.floor(t*(RAMP-1))))];
+
+/* ---------- 設定 ---------- */
+const opt={view:'chase',thru:true,auto:true,speed:60,type:'large',pal:'fire',size:1,layers:{flash:1,ring:1,fire:1,sparks:1,debris:1,smoke:1,embers:1},shake:true,slow:false,haze:true};
+function press(group,attr,value){for(const b of group.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset[attr]===value))}
+function seg(id,attr,key){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;opt[key]=b.dataset[attr];press($(id),attr,opt[key])})}
+seg('views','v','view');seg('types','t','type');seg('palettes','p','pal');
+$('size').addEventListener('input',e=>{opt.size=+e.target.value;$('sizeV').textContent=opt.size.toFixed(1)+'×'});
+$('speed').addEventListener('input',e=>{opt.speed=+e.target.value;$('speedV').textContent=opt.speed+' m/s'});
+for(const c of document.querySelectorAll('[data-l]'))c.addEventListener('change',()=>opt.layers[c.dataset.l]=c.checked?1:0);
+for(const id of['thru','auto','shake'])$(id).addEventListener('change',e=>opt[id]=e.target.checked);
+$('hazeOn').addEventListener('change',e=>opt.haze=e.target.checked);
+function setSlow(v){opt.slow=v;$('slow').checked=v;$('slowTag').hidden=!v}
+$('slow').addEventListener('change',e=>setSlow(e.target.checked));
+addEventListener('keydown',e=>{
+ if(e.target.tagName==='INPUT'&&e.target.type==='range')return;
+ const k={Digit1:'small',Digit2:'large',Digit3:'chain'}[e.code];if(k){opt.type=k;press($('types'),'t',k)}
+ if(e.code==='KeyS')setSlow(!opt.slow);
+ if(e.code==='KeyC'){opt.view=opt.view==='chase'?'cockpit':'chase';press($('views'),'v',opt.view)}
+});
+
+/* ---------- 機体 ---------- */
+const mat=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.55,metalness:.35,...o});
+function fighter(){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.ConeGeometry(.55,5,8),mat('#c9d2de'));body.rotation.x=-Math.PI/2;g.add(body);
+ const wing=new THREE.Mesh(new THREE.BoxGeometry(5.4,.12,1.5),mat('#9aa7b8'));wing.position.set(0,-.05,.9);g.add(wing);
+ for(const s of[-1,1]){const fin=new THREE.Mesh(new THREE.BoxGeometry(.1,.9,1),mat('#9aa7b8'));fin.position.set(s*.7,.4,2);fin.rotation.z=s*.3;g.add(fin)}
+ const can=new THREE.Mesh(new THREE.SphereGeometry(.38,10,8),mat('#3d6fb8',{metalness:.1,roughness:.2}));can.scale.set(1,.7,2);can.position.set(0,.32,-.4);g.add(can);
+ return g;
+}
+function enemyModel(kind){
+ const g=new THREE.Group(),big=kind!=='small';
+ const c=kind==='boss'?'#5a2c3c':big?'#5f4a8c':'#8c3a3a';
+ const m=mat(c,{emissive:'#000'});
+ if(kind==='boss'){
+  const hull=new THREE.Mesh(new THREE.BoxGeometry(26,4,14),m);g.add(hull);
+  const top=new THREE.Mesh(new THREE.CylinderGeometry(3,5,4,8),m);top.position.y=3.5;g.add(top);
+  for(const s of[-1,1]){const w=new THREE.Mesh(new THREE.BoxGeometry(14,1.2,8),m);w.position.set(s*18,-1,2);w.rotation.z=s*.15;g.add(w)}
+  for(const x of[-8,0,8]){const e=new THREE.Mesh(new THREE.SphereGeometry(1.4,10,8),mat('#ff6a4a',{emissive:'#ff4a2a',emissiveIntensity:.8}));e.position.set(x,0,7.2);g.add(e)}
+ }else{
+  const s=big?2.1:1;
+  const core=new THREE.Mesh(new THREE.OctahedronGeometry(1.3*s),m);core.scale.set(1,.6,1.4);g.add(core);
+  for(const k of[-1,1]){const w=new THREE.Mesh(new THREE.BoxGeometry(2.6*s,.15*s,1.2*s),m);w.position.set(k*1.9*s,0,.3*s);w.rotation.y=k*.35;g.add(w)}
+  const eye=new THREE.Mesh(new THREE.SphereGeometry(.35*s,8,6),mat('#ffcf6a',{emissive:'#ffb040',emissiveIntensity:1}));eye.position.set(0,.2*s,1.4*s);g.add(eye);
+ }
+ g.userData.mat=m;return g;
+}
+const player={obj:fighter(),x:0,y:0,z:0,vx:0,vy:0,bank:0,fire:0,t:0};
+scene.add(player.obj);
+
+/* ---------- 粒子と爆発 ---------- */
+const parts=[],events=[],blasts=[],debrisPool=[];
+let simT=0,shake=0;
+const MAX_PARTS=9000;
+function add(p){if(parts.length<MAX_PARTS){p.age=0;p.delay=p.delay||0;parts.push(p)}}
+function schedule(at,fn){events.push({at:simT+at,fn})}
+function randDir(){const u=rand(-1,1),a=rand(0,Math.PI*2),r=Math.sqrt(1-u*u);return[Math.cos(a)*r,u,Math.sin(a)*r]}
+// 爆発の光：4つの点光源を使い回す（機体・地面・煙を照らす）
+const lights=[0,1,2,3].map(()=>{const l=new THREE.PointLight('#fff',0,220,2);scene.add(l);return{l,peak:0,t:9}});
+function pulse(x,y,z,pal,power){
+ const L=lights.reduce((a,b)=>a.l.intensity<=b.l.intensity?a:b);
+ const c=palAt(pal,.3);L.l.color.setRGB(c[0],c[1],c[2]);L.l.position.set(x,y,z);L.peak=power;L.t=0;
+}
+const debrisGeo=new THREE.DodecahedronGeometry(.5,0);
+function explode(x,y,z,s=1,pal='fire',v=[0,0,0]){
+ const Ly=opt.layers;
+ blasts.push({x,y,z,t:simT,s});
+ if(Ly.flash){add({kind:'flash',x,y,z,life:.2+.06*s,size:34*s,pal});pulse(x,y,z,pal,7*s)}
+ if(Ly.ring)add({kind:'ring',x,y,z,life:.5+.12*s,r0:2*s,r1:42*s,pal});
+ if(Ly.fire){
+  const n=Math.round(26+30*s);
+  for(let i=0;i<n;i++){const d=randDir(),sp=Math.sqrt(Math.random())*26*s,r=rand(2.2,4.5)*Math.sqrt(s);
+   add({kind:'fire',x:x+d[0]*s,y:y+d[1]*s,z:z+d[2]*s,vx:d[0]*sp+v[0]*.5,vy:d[1]*sp+v[1]*.5,vz:d[2]*sp+v[2]*.5,drag:rand(3.2,5),life:rand(.5,1.1)*(.8+.25*s),r0:r*.6,r1:r*rand(1.6,2.4),heat:rand(.85,1.15),rot:rand(0,7),vr:rand(-1.5,1.5),pal,delay:Math.random()<.25?rand(0,.1):0})}
+  add({kind:'fire',x,y,z,vx:v[0]*.5,vy:v[1]*.5,vz:v[2]*.5,drag:3,life:.7+.25*s,r0:7*s,r1:15*s,heat:.9,rot:0,vr:.5,pal});
+ }
+ if(Ly.sparks){
+  const n=Math.round(30+34*s);
+  for(let i=0;i<n;i++){const d=randDir(),sp=rand(55,150)*Math.sqrt(s);add({kind:'spark',x,y,z,vx:d[0]*sp+v[0],vy:d[1]*sp+v[1],vz:d[2]*sp+v[2],drag:rand(1.8,3),life:rand(.35,.9),w:rand(.18,.35)*Math.sqrt(s),pal})}
+ }
+ if(Ly.debris){
+  const n=Math.round(5+6*s);
+  for(let i=0;i<n&&debrisPool.length<220;i++){
+   const d=randDir(),sp=rand(14,46)*Math.sqrt(s);
+   const m=new THREE.Mesh(debrisGeo,new THREE.MeshStandardMaterial({color:'#3c3836',roughness:.7,metalness:.5,emissive:new THREE.Color().setRGB(...palAt(pal,.35)),emissiveIntensity:1}));
+   m.scale.set(rand(.5,1.4),rand(.3,.9),rand(.5,1.6)).multiplyScalar(Math.sqrt(s));m.position.set(x,y,z);scene.add(m);
+   const p={kind:'debris',x,y,z,vx:d[0]*sp+v[0]*.5,vy:d[1]*sp+v[1]*.5+8,vz:d[2]*sp+v[2]*.5,drag:.5,life:rand(2,3.5),mesh:m,spin:[rand(-6,6),rand(-6,6),rand(-6,6)],trail:0,s,pal};
+   debrisPool.push(p);add(p);
+  }
+ }
+ if(Ly.smoke){
+  const n=Math.round(14+18*s);
+  for(let i=0;i<n;i++){const d=randDir(),sp=Math.sqrt(Math.random())*11*s;
+   add({kind:'smoke',x:x+d[0]*2*s,y:y+d[1]*2*s,z:z+d[2]*2*s,vx:d[0]*sp+v[0]*.2,vy:d[1]*sp+v[1]*.2,vz:d[2]*sp+v[2]*.2,drag:rand(1,1.6),life:rand(4,8)*(.75+.25*s),r0:rand(2.5,4)*s,r1:rand(9,17)*s,rot:rand(0,7),vr:rand(-.25,.25),tile:Math.random()*4|0,delay:rand(.05,.3),toxic:pal==='toxic',peak:rand(.5,.8)})}
+ }
+ if(Ly.embers){
+  const n=Math.round(12+16*s);
+  for(let i=0;i<n;i++){const d=randDir(),sp=rand(4,22)*Math.sqrt(s);add({kind:'ember',x,y,z,vx:d[0]*sp,vy:d[1]*sp,vz:d[2]*sp,drag:rand(.8,1.6),life:rand(1.2,2.8),r:rand(.25,.5),ph:rand(0,7),pal,delay:rand(.05,.3)})}
+ }
+ if(opt.shake){const d=Math.hypot(camera.position.x-x,camera.position.y-y,camera.position.z-z);shake=Math.max(shake,1.6*s/(1+d/35))}
+}
+function hitSpark(x,y,z,pal){
+ for(let i=0;i<6;i++){const d=randDir(),sp=rand(30,80);add({kind:'spark',x,y,z,vx:d[0]*sp,vy:d[1]*sp,vz:d[2]*sp,drag:4,life:rand(.1,.25),w:.15,pal})}
+ add({kind:'flash',x,y,z,life:.08,size:4,pal});
+}
+function blast(type,x,y,z,s,pal,v=[0,0,0]){
+ if(type==='small')explode(x,y,z,.6*s,pal,v);
+ else if(type==='large'){
+  explode(x,y,z,1.2*s,pal,v);
+  for(let i=0;i<3;i++){const o=[rand(-7,7)*s,rand(-5,5)*s,rand(-7,7)*s];schedule(rand(.12,.5),()=>explode(x+o[0],y+o[1],z+o[2],rand(.4,.6)*s,pal))}
+ }else{
+  for(let i=0;i<10;i++){const t=i/10*1.6+rand(0,.08),o=[rand(-18,18)*s,rand(-5,5)*s,rand(-9,9)*s];schedule(t,()=>explode(x+o[0],y+o[1],z+o[2],rand(.5,.9)*s,pal))}
+  schedule(1.85,()=>{explode(x,y,z,2.4*s,pal);if(opt.shake)shake=Math.max(shake,2.5*s)});
+  schedule(2.05,()=>{for(let i=0;i<4;i++){const a=i/4*Math.PI*2+rand(-.3,.3);explode(x+Math.cos(a)*16*s,y+Math.sin(a)*6*s,z+rand(-8,8),.8*s,pal)}});
+ }
+}
+
+/* ---------- 自動デモ ---------- */
+const bullets=[],enemies=[];
+let spawnT=1.2,spawnCount=0,bossT=22;
+function spawnEnemy(kind){
+ const obj=enemyModel(kind);scene.add(obj);
+ if(kind==='boss'){enemies.push({kind,obj,x:player.x,y:player.y+4,z:player.z-420,vz:0,hp:120,max:120,r:16,t:0,hit:0,ahead:220});return}
+ const big=kind==='large';
+ enemies.push({kind,obj,x:player.x+rand(-45,45),y:clamp(player.y+rand(-14,14),GROUND_Y+8,22),z:player.z-700,vz:big?rand(12,20):rand(20,38),hp:big?16:3,max:big?16:3,r:big?5:2.6,t:0,hit:0,ph:rand(0,7),amp:rand(4,14)});
+ const e=enemies[enemies.length-1];e.x0=e.x;
+}
+function removeEnemy(i){const e=enemies[i];scene.remove(e.obj);e.obj.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});enemies.splice(i,1)}
+function updateDemo(dt){
+ player.t+=dt;player.fire-=dt;
+ spawnT-=dt;bossT-=dt;
+ const boss=enemies.find(e=>e.kind==='boss');
+ if(bossT<=0&&!boss){spawnEnemy('boss');bossT=28}
+ if(spawnT<=0&&!boss){spawnCount++;spawnEnemy(spawnCount%6===0?'large':'small');spawnT=rand(.5,1)}
+ // 狙う敵：前方で一番近いもの
+ let target=null,best=1e9;
+ for(const e of enemies){const ahead=player.z-e.z;if(ahead>25&&ahead<480){const d=ahead+Math.abs(e.x-player.x)*2;if(d<best){best=d;target=e}}}
+ if(target&&player.fire<=0){
+  player.fire=.075;
+  const flight=(player.z-target.z)/(520+opt.speed);
+  const aim=new V3(target.x-player.x,target.y-player.y,target.z+target.vz*flight-player.z).normalize();
+  for(const side of[-1,1]){const ox=player.x+side*2.2,oy=player.y-.1,oz=player.z+.4;
+   bullets.push({x:ox,y:oy,z:oz,vx:aim.x*520,vy:aim.y*520,vz:aim.z*520-opt.speed,age:0});
+   add({kind:'flash',x:ox,y:oy,z:oz-1,life:.05,size:1.6,pal:'fire'})}
+ }
+ for(let i=bullets.length-1;i>=0;i--){
+  const b=bullets[i],px=b.x,py=b.y,pz=b.z;b.age+=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;let hit=false;
+  for(const e of enemies){
+   // 弾の通り道（線分）と敵の中心との距離で当たり判定（速い弾のすり抜け防止）
+   const sx=b.x-px,sy=b.y-py,sz=b.z-pz,ll=sx*sx+sy*sy+sz*sz||1;let u=((e.x-px)*sx+(e.y-py)*sy+(e.z-pz)*sz)/ll;u=clamp(u,0,1);
+   const dx=px+sx*u-e.x,dy=py+sy*u-e.y,dz=pz+sz*u-e.z;
+   if(dx*dx+dy*dy+dz*dz<e.r*e.r){e.hp--;e.hit=.06;hitSpark(px+sx*u,py+sy*u,pz+sz*u,opt.pal);hit=true;break}
+  }
+  if(hit||b.age>1.4)bullets.splice(i,1);
+ }
+ for(let i=enemies.length-1;i>=0;i--){
+  const e=enemies[i];e.t+=dt;e.hit=Math.max(0,e.hit-dt);
+  if(e.kind==='boss'){e.ahead=Math.max(160,e.ahead-dt*8);const tz=player.z-e.ahead;e.z+=(tz-e.z)*Math.min(1,dt*1.5);e.x=player.x+Math.sin(e.t*.5)*30;e.y=Math.max(GROUND_Y+18,player.y+6+Math.sin(e.t*.8)*4)}
+  else{e.z+=e.vz*dt;e.x=e.x0+Math.sin(e.t*1.4+e.ph)*e.amp}
+  e.obj.position.set(e.x,e.y,e.z);e.obj.rotation.set(0,Math.PI,Math.sin(e.t*1.4+(e.ph||0))*.4);
+  e.obj.userData.mat.emissive.setScalar(e.hit>0?1:0);
+  if(e.kind==='boss'){$('boss').hidden=false;$('bossBar').style.width=(e.hp/e.max*100)+'%'}
+  if(e.hp<=0){
+   if(e.kind==='boss')$('boss').hidden=true;
+   blast(e.kind==='boss'?'chain':e.kind,e.x,e.y,e.z,1,opt.pal,[0,0,e.kind==='boss'?0:e.vz]);
+   removeEnemy(i);continue;
+  }
+  if(e.z>camera.position.z+30)removeEnemy(i);
+ }
+ if(!enemies.some(e=>e.kind==='boss'))$('boss').hidden=true;
+}
+// 自機の舵取り：煙に突っ込む／爆発の脇をかすめる／敵に向かう
+function steer(dt){
+ let tx=Math.sin(player.t*.35)*18,ty=Math.sin(player.t*.27)*6;
+ let cloud=null;
+ if(opt.thru)for(const b of blasts){const ahead=player.z-b.z,age=simT-b.t;if(ahead>20&&ahead<320&&age<7&&(!cloud||b.z>cloud.z))cloud=b}
+ if(cloud){tx=cloud.x;ty=cloud.y}
+ else{let near=null;for(const e of enemies){const a=player.z-e.z;if(a>40&&a<300&&(!near||e.z>near.z))near=e}if(near){tx=near.x+(near.x>player.x?-9:9);ty=near.y}}
+ ty=clamp(ty,GROUND_Y+6,24);
+ const ax=clamp((tx-player.x)*1.6-player.vx*1.8,-60,60),ay=clamp((ty-player.y)*1.6-player.vy*1.8,-40,40);
+ player.vx+=ax*dt;player.vy+=ay*dt;player.x+=player.vx*dt;player.y+=player.vy*dt;
+ player.bank+=(clamp(-player.vx*.025,-.55,.55)-player.bank)*Math.min(1,dt*3);
+}
+
+/* ---------- クリック：その方向の前方で爆発 ---------- */
+const ray=new THREE.Raycaster();
+canvas.addEventListener('pointerdown',e=>{
+ ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1),camera);
+ const p=ray.ray.origin.clone().addScaledVector(ray.ray.direction,110);
+ blast(opt.type,p.x,Math.max(GROUND_Y+3,p.y),p.z,opt.size,opt.pal);
+});
+
+/* ---------- 更新 ---------- */
+const camPos=new V3(0,4,14),camLook=new V3();
+function update(dt){
+ simT+=dt;
+ for(let i=events.length-1;i>=0;i--)if(events[i].at<=simT){const ev=events.splice(i,1)[0];ev.fn()}
+ for(let i=blasts.length-1;i>=0;i--)if(simT-blasts[i].t>9)blasts.splice(i,1);
+ player.z-=opt.speed*dt;
+ steer(dt);
+ if(opt.auto)updateDemo(dt);else{player.t+=dt}
+ player.obj.position.set(player.x,player.y,player.z);player.obj.rotation.set(player.vy*-.012,0,player.bank);
+ player.obj.visible=opt.view==='chase';
+ for(let i=parts.length-1;i>=0;i--){
+  const p=parts[i];
+  if(p.delay>0){p.delay-=dt;continue}
+  p.age+=dt;
+  if(p.age>=p.life){if(p.mesh){scene.remove(p.mesh);p.mesh.material.dispose();debrisPool.splice(debrisPool.indexOf(p),1)}parts.splice(i,1);continue}
+  if(p.vx!==undefined){const k=Math.exp(-(p.drag||0)*dt);p.vx*=k;p.vy*=k;p.vz*=k;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt}
+  if(p.rot!==undefined&&p.vr)p.rot+=p.vr*dt;
+  switch(p.kind){
+   case'fire':p.y+=2.5*dt*(p.age/p.life);break;
+   case'smoke':p.y+=1.1*dt;break;// 熱でゆっくり昇る
+   case'spark':p.vy-=9.8*dt;break;
+   case'ember':p.vy+=(.8-p.vy*.2)*dt;p.vx+=rand(-3,3)*dt;break;
+   case'debris':{
+    p.vy-=9.8*dt;if(p.y<GROUND_Y+.3){p.y=GROUND_Y+.3;p.vy=Math.abs(p.vy)*.3;p.vx*=.6;p.vz*=.6}
+    const m=p.mesh;m.position.set(p.x,p.y,p.z);m.rotation.x+=p.spin[0]*dt;m.rotation.y+=p.spin[1]*dt;m.rotation.z+=p.spin[2]*dt;
+    m.material.emissiveIntensity=Math.max(0,1-p.age/p.life*3);
+    p.trail-=dt;if(p.trail<=0&&opt.layers.smoke&&p.age<p.life*.7){p.trail=.035;add({kind:'smoke',x:p.x,y:p.y,z:p.z,vx:0,vy:0,vz:0,drag:0,life:rand(1.2,2),r0:.4*p.s,r1:rand(1.8,3)*p.s,rot:rand(0,7),vr:0,tile:Math.random()*4|0,toxic:p.pal==='toxic',peak:.55})}
+    break}
+  }
+ }
+ for(const L of lights){L.t+=dt;L.l.intensity=opt.layers.flash?L.peak*Math.exp(-L.t*5):0}
+ shake*=Math.exp(-dt*6);
+}
+
+/* ---------- 描画データの組み立て ---------- */
+const camFwd=new V3(),tmpV=new V3();
+let hazeLevel=0;
+function build(){
+ glowSys.n=smokeSys.n=streakSys.n=0;
+ const G=glowSys.b,S=smokeSys.b,K=streakSys.b;
+ const pushGlow=(x,y,z,size,rot,r,g,b,a,tile)=>{if(glowSys.n>=glowSys.cap)return;const n=glowSys.n++;G.iPos[n*3]=x;G.iPos[n*3+1]=y;G.iPos[n*3+2]=z;G.iSize[n]=size;G.iRot[n]=rot;G.iColor[n*4]=r;G.iColor[n*4+1]=g;G.iColor[n*4+2]=b;G.iColor[n*4+3]=a;G.iTile[n]=tile};
+ const pushStreak=(x,y,z,tx,ty,tz,w,r,g,b,a)=>{if(streakSys.n>=streakSys.cap)return;const n=streakSys.n++;K.iPos.set([x,y,z],n*3);K.iTail.set([tx,ty,tz],n*3);K.iWidth[n]=w;K.iColor.set([r,g,b,a],n*4)};
+ camera.getWorldDirection(camFwd);
+ const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z;
+ const smokes=[];let dens=0;
+ for(const p of parts){
+  if(p.delay>0)continue;
+  const t=p.age/p.life;
+  switch(p.kind){
+   case'fire':{const r=p.r0+(p.r1-p.r0)*easeOut(t),c=palAt(p.pal,Math.pow(t,.8)*p.heat);pushGlow(p.x,p.y,p.z,r*2,p.rot,c[0],c[1],c[2],Math.pow(1-t,1.3),2);break}
+   case'flash':{const c=palAt(p.pal,.02);pushGlow(p.x,p.y,p.z,p.size*(.5+t*.9),0,c[0],c[1],c[2],Math.pow(1-t,2),3);break}
+   case'ring':{const r=p.r0+(p.r1-p.r0)*easeOutCubic(t),c=palAt(p.pal,.15);pushGlow(p.x,p.y,p.z,r*2,0,c[0],c[1],c[2],Math.pow(1-t,1.5)*.7,1);break}
+   case'ember':{const c=palAt(p.pal,.3),f=.6+.4*Math.sin(simT*25+p.ph);pushGlow(p.x,p.y,p.z,p.r*4,0,c[0],c[1],c[2],(1-t)*f,0);break}
+   case'debris':{const heat=Math.max(0,1-t*2.5);if(heat>0){const c=palAt(p.pal,.35);pushGlow(p.x,p.y,p.z,4*p.s,0,c[0],c[1],c[2],heat*.8,0)}break}
+   case'spark':{const c=palAt(p.pal,t*.6);pushStreak(p.x,p.y,p.z,p.x-p.vx*.03,p.y-p.vy*.03,p.z-p.vz*.03,p.w*(1-t*.5),c[0],c[1],c[2],1-t);break}
+   case'smoke':{
+    const r=p.r0+(p.r1-p.r0)*easeOutCubic(t),a=Math.min(1,t/.06)*Math.pow(1-t,1.3)*p.peak;
+    const dx=p.x-cx,dy=p.y-cy,dz=p.z-cz;
+    smokes.push({p,r,a,d:dx*camFwd.x+dy*camFwd.y+dz*camFwd.z,t});
+    const R=r*.95,d2=dx*dx+dy*dy+dz*dz;if(d2<R*R)dens+=a*(1-Math.sqrt(d2)/R);
+    break}
+  }
+ }
+ // 自機のエンジンの炎
+ if(opt.view==='chase'){const back=new V3(0,0,2.9).applyEuler(player.obj.rotation).add(player.obj.position),f=.8+Math.random()*.3;pushGlow(back.x,back.y,back.z,1.3*f,0,.45,.7,1,.55,0);pushGlow(back.x,back.y,back.z,.55,0,1,1,1,.8,0)}
+ // 曳光弾
+ for(const b of bullets)pushStreak(b.x,b.y,b.z,b.x-b.vx*.012,b.y-b.vy*.012,b.z-b.vz*.012,.22,1,.85,.5,1);
+ // 煙は奥から手前の順に描く
+ smokes.sort((a,b)=>b.d-a.d);
+ for(const s of smokes){
+  if(smokeSys.n>=smokeSys.cap)break;
+  const p=s.p,n=smokeSys.n++,g=.16+.36*Math.min(1,s.t*1.6);// すすの黒から灰色へ
+  S.iPos[n*3]=p.x;S.iPos[n*3+1]=p.y;S.iPos[n*3+2]=p.z;S.iSize[n]=s.r*2.6;S.iRot[n]=p.rot;
+  S.iColor[n*4]=p.toxic?g*.75:g;S.iColor[n*4+1]=p.toxic?g*1.1:g*.97;S.iColor[n*4+2]=p.toxic?g*.7:g*.95;S.iColor[n*4+3]=s.a;S.iTile[n]=p.tile;
+ }
+ finish(glowSys);finish(smokeSys);finish(streakSys);
+ // 光源を煙のシェーダーにも渡す
+ lights.forEach((L,i)=>{lightUniforms.uLP.value[i].copy(L.l.position);const k=L.l.intensity*.25;lightUniforms.uLC.value[i].set(L.l.color.r*k,L.l.color.g*k,L.l.color.b*k)});
+ // 太陽の向き（画面上の2D）で煙に陰影
+ tmpV.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);smokeMat.uniforms.uLight.value.set(tmpV.x,tmpV.y).normalize();
+ // 煙の中にいるときは視界をかすませる
+ hazeLevel+=(clamp(dens*1.1,0,.9)-hazeLevel)*.25;
+ const haze=$('haze');haze.style.opacity=opt.haze?hazeLevel.toFixed(3):0;
+ let warm=0;for(const L of lights){const d=L.l.position.distanceTo(camera.position);warm+=L.l.intensity/(1+d*d/600)}
+ warm=clamp(warm*.25,0,1);haze.style.background=`rgb(${80+warm*150|0},${76+warm*70|0},${78+warm*20|0})`;
+ $('smokeTag').hidden=!(hazeLevel>.18);
+}
+function updateCamera(dt){
+ const P=player.obj.position;
+ if(opt.view==='chase'){
+  camPos.lerp(new V3(P.x,P.y+3.4,P.z+15),1-Math.exp(-dt*5));camPos.z=P.z+15;
+  camera.position.copy(camPos);camLook.set(P.x,P.y+.8,P.z-34);camera.up.set(0,1,0);
+ }else{
+  camera.position.set(P.x,P.y+.55,P.z-.2);camLook.set(P.x+player.vx*.4,P.y+.4+player.vy*.4,P.z-40);
+  camera.up.set(Math.sin(-player.bank)*.45,1,0).normalize();
+ }
+ if(shake>.01){camera.position.x+=(Math.random()*2-1)*shake;camera.position.y+=(Math.random()*2-1)*shake}
+ camera.lookAt(camLook);
+ camera.updateMatrixWorld();
+ sky.position.copy(camera.position);
+ ground.position.x=camera.position.x;ground.position.z=camera.position.z;
+ groundTex.offset.set(camera.position.x/GROUND_TILE,-camera.position.z/GROUND_TILE);
+ sun.position.copy(camera.position).addScaledVector(SUN_DIR,200);sun.target.position.copy(camera.position);
+ for(let i=0;i<ROCKS;i++){const r=rocks[i];
+  while(r.z>camera.position.z+60)r.z-=ROCK_SPAN_Z;while(r.z<camera.position.z-ROCK_SPAN_Z+60)r.z+=ROCK_SPAN_Z;
+   dummy.position.set(r.x,GROUND_Y+r.h/2,r.z);dummy.scale.set(r.r,r.h,r.r);dummy.rotation.set(0,r.rot,0);dummy.updateMatrix();rockMesh.setMatrixAt(i,dummy.matrix);
+ }
+ rockMesh.instanceMatrix.needsUpdate=true;
+}
+let last=performance.now(),fpsT=0,frames=0,fps=0;
+function frame(now){
+ const real=Math.min(.05,(now-last)/1000);last=now;const dt=real*(opt.slow?.2:1);
+ update(dt);updateCamera(real);build();
+ renderer.render(scene,camera);
+ frames++;fpsT+=real;if(fpsT>=.5){fps=Math.round(frames/fpsT);frames=0;fpsT=0}
+ $('stats').textContent=tr('粒子 ','particles ')+parts.length+' · '+fps+' fps';
+ requestAnimationFrame(frame);
+}
+$('load').remove();
+requestAnimationFrame(frame);
+// 開いてすぐ、進路の少し横で1発
+schedule(.6,()=>blast('large',player.x+7,player.y+1,player.z-95,1,'fire'));
+}
+</script>
+</body>
+</html>
