@@ -487,6 +487,10 @@ function loft(st,seg=40){
   let y=(s>=0?ht:hb)*Math.sign(s)*Math.pow(Math.abs(s),e);const x=w*Math.sign(c)*Math.pow(Math.abs(c),e)*(1+(tp||0)*y/Math.max(ht,.01));
   pos.push(x,y+(yc||0),z);uv.push(k/seg*3,z*.4)}});
  for(let r=0;r<st.length-1;r++)for(let k=0;k<seg;k++){const a=r*(seg+1)+k,b=a+seg+1;idx.push(a,b,a+1,a+1,b,b+1)}
+ // 両端にふたをする（縁の点は複製して、ふたの陰影が胴の側面に混ざらないようにする）
+ for(const r of[0,st.length-1]){const base=pos.length/3,z=st[r][0],yc=st[r][6]||0;pos.push(0,yc,z);uv.push(.5,.5);
+  for(let k=0;k<=seg;k++){const i=(r*(seg+1)+k)*3;pos.push(pos[i],pos[i+1],pos[i+2]);uv.push(.5,.5)}
+  for(let k=0;k<seg;k++)r?idx.push(base,base+1+k,base+2+k):idx.push(base,base+2+k,base+1+k)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
 }
 function fighter(){
@@ -497,48 +501,48 @@ function fighter(){
  // 胴体：丸い機首の首輪 → 太い胴 → 上の翼が乗る幅広の肩 → 細くすぼまる尾部
  //        z     幅    上    下   丸さ 上広がり 中心の高さ
  const body=new THREE.Mesh(loft([
-  [-2.95, .86, .86, .86, 2.0, 0,  0],
-  [-2.6, 1.0, .98, .98, 2.2, 0,   0],
-  [-1.6, 1.08,1.04,1.02,2.5, .05, 0],
-  [-.7, 1.22,1.1, 1.0, 3.0, .12,  .02],
-  [ .4, 1.5, 1.12, .95,3.6, .22,  .04],
-  [ 1.4, 1.45,1.05, .88,3.4, .22, .04],
-  [ 2.4, 1.1, .82, .72,3.0, .15,  0],
-  [ 3.3, .82, .6,  .58,2.8, .08, -.05],
-  [ 3.85,.74, .52, .52,2.8, .05, -.08],
-  [ 3.9, .3,  .2,  .2, 2.8, 0,   -.08],
+  [-2.95, .72, .72, .72, 2.0, 0,  0],
+  [-2.6, .8,  .82, .82, 2.2, 0,   0],
+  [-1.6, .85, .88, .86, 2.5, .05, 0],
+  [-.7, .94,  .92, .85, 3.0, .12, .02],
+  [ .4, 1.12, .94, .8,  3.6, .22, .04],
+  [ 1.4, 1.08,.88, .74, 3.4, .22, .04],
+  [ 2.4, .84, .7,  .6,  3.0, .15, 0],
+  [ 3.3, .64, .52, .5,  2.8, .08,-.05],
+  [ 3.85,.58, .45, .45, 2.8, .05,-.08],
+  [ 3.9, .24, .18, .18, 2.8, 0,  -.08],
  ]),metal);g.add(body);
  // 背中：二つ並んだ小さな筒のハッチと、後ろへ流れる背骨
- const spine=new THREE.Mesh(new THREE.BoxGeometry(.34,.1,2.4),metal);spine.position.set(0,1.13,.9);g.add(spine);
- for(const s of[-1,1]){const h=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.5,8),dark);h.rotation.x=Math.PI/2;h.position.set(s*.11,1.22,.1);g.add(h)}
+ const spine=new THREE.Mesh(new THREE.BoxGeometry(.28,.09,2.4),metal);spine.position.set(0,.97,.9);g.add(spine);
+ for(const s of[-1,1]){const h=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.5,8),dark);h.rotation.x=Math.PI/2;h.position.set(s*.09,1.05,.1);g.add(h)}
  // 機首：骨組み入りのガラスの丸い温室と、太い首輪
  const glassMat=new THREE.MeshStandardMaterial({color:'#7d95a2',roughness:.05,metalness:.55,transparent:true,opacity:.55});
- const glass=new THREE.Mesh(new THREE.SphereGeometry(.84,22,16,0,Math.PI*2,0,Math.PI/2),glassMat);glass.rotation.x=-Math.PI/2;glass.position.z=-2.95;glass.scale.set(1,1.2,1);g.add(glass);
+ const glass=new THREE.Mesh(new THREE.SphereGeometry(.72,22,16,0,Math.PI*2,0,Math.PI/2),glassMat);glass.rotation.x=-Math.PI/2;glass.position.z=-2.95;glass.scale.set(1,1.2,1);g.add(glass);
  // 骨組み：縦の肋骨と横の輪
- for(let k=0;k<8;k++){const a=k/8*Math.PI*2,rib=new THREE.Mesh(new THREE.TorusGeometry(.85,.03,4,20,Math.PI/2),dark);rib.rotation.set(0,Math.PI/2,0);const holder=new THREE.Group();holder.add(rib);holder.rotation.z=a;holder.position.z=-2.95;holder.scale.set(1,1,1.2);g.add(holder)}
- for(const f of[.45,.8]){const r=Math.sqrt(1-f*f)*.85,ring=new THREE.Mesh(new THREE.TorusGeometry(r,.03,4,28),dark);ring.position.z=-2.95-f*.85*1.2;g.add(ring)}
- const collar=new THREE.Mesh(new THREE.TorusGeometry(.88,.1,8,32),joint);collar.position.z=-2.95;g.add(collar);
+ for(let k=0;k<8;k++){const a=k/8*Math.PI*2,rib=new THREE.Mesh(new THREE.TorusGeometry(.73,.028,4,20,Math.PI/2),dark);rib.rotation.set(0,Math.PI/2,0);const holder=new THREE.Group();holder.add(rib);holder.rotation.z=a;holder.position.z=-2.95;holder.scale.set(1,1,1.2);g.add(holder)}
+ for(const f of[.45,.8]){const r=Math.sqrt(1-f*f)*.73,ring=new THREE.Mesh(new THREE.TorusGeometry(r,.028,4,28),dark);ring.position.z=-2.95-f*.73*1.2;g.add(ring)}
+ const collar=new THREE.Mesh(new THREE.TorusGeometry(.76,.09,8,32),joint);collar.position.z=-2.95;g.add(collar);
  // あごの砲塔
- const chin=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),joint);chin.position.set(0,-.82,-3.15);g.add(chin);
- const gun=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.55,8),dark);gun.rotation.x=Math.PI/2;gun.position.set(0,-.9,-3.45);g.add(gun);
+ const chin=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),joint);chin.position.set(0,-.7,-3.1);g.add(chin);
+ const gun=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.55,8),dark);gun.rotation.x=Math.PI/2;gun.position.set(0,-.78,-3.4);g.add(gun);
  // 翼：後ろへ流れた台形を薄く押し出す（右側を作って左は鏡写し）
  const wingGeo=(pts,th)=>{const sh=new THREE.Shape();pts.forEach(([x,z],i)=>i?sh.lineTo(x,z):sh.moveTo(x,z));const ge=new THREE.ExtrudeGeometry(sh,{depth:th,bevelEnabled:true,bevelThickness:.04,bevelSize:.05,bevelSegments:2});ge.rotateX(Math.PI/2);ge.translate(0,th/2,0);
   const uv=ge.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*.3,uv.getY(i)*.3);return ge};
  // 上の翼：付け根が長く（肩に溶け込む）、先は細い
- const upper=wingGeo([[0,-1.1],[1.2,-.55],[3.9,.35],[4.05,.5],[3.95,.95],[0,1.7]],.13);
+ const upper=wingGeo([[0,-1.1],[1.4,-.5],[5.3,.55],[5.45,.7],[5.35,1.1],[0,1.7]],.13);
  // 下の翼：付け根の弦が長く、後ろへ強く流れる
- const lower=wingGeo([[0,-.2],[3.7,1.5],[3.85,1.65],[3.75,2.25],[0,2.45]],.14);
+ const lower=wingGeo([[0,-.2],[5,1.8],[5.15,1.95],[5.05,2.5],[0,2.45]],.14);
  const lowerPivots=[];
  for(const s of[-1,1]){
   const side=new THREE.Group();side.scale.x=s;g.add(side);
-  const uw=new THREE.Mesh(upper,metal);uw.position.set(1.2,.62,-.1);uw.rotation.z=.03;side.add(uw);
+  const uw=new THREE.Mesh(upper,metal);uw.position.set(.95,.55,-.1);uw.rotation.z=.03;side.add(uw);
   // ほお：丸いハッチと、その下の空気取り入れ口
-  const disc=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.12,20),joint);disc.rotation.z=Math.PI/2;disc.position.set(1.02,.08,-2.15);side.add(disc);
-  const discIn=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.14,16),metal);discIn.rotation.z=Math.PI/2;discIn.position.set(1.05,.08,-2.15);side.add(discIn);
-  const intake=new THREE.Mesh(new THREE.BoxGeometry(.42,.5,2.0),metal);intake.position.set(1.0,-.5,-1.15);intake.rotation.y=-.06;side.add(intake);
-  const mouth=new THREE.Mesh(new THREE.BoxGeometry(.32,.38,.06),dark);mouth.position.set(1.02,-.5,-2.16);side.add(mouth);
+  const disc=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.12,20),joint);disc.rotation.z=Math.PI/2;disc.position.set(.84,.08,-2.15);side.add(disc);
+  const discIn=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.14,16),metal);discIn.rotation.z=Math.PI/2;discIn.position.set(.87,.08,-2.15);side.add(discIn);
+  const intake=new THREE.Mesh(new THREE.BoxGeometry(.42,.5,2.0),metal);intake.position.set(.8,-.45,-1.15);intake.rotation.y=-.06;side.add(intake);
+  const mouth=new THREE.Mesh(new THREE.BoxGeometry(.32,.38,.06),dark);mouth.position.set(.82,-.45,-2.16);side.add(mouth);
   // 下の翼：太い関節の軸と、斜めの油圧シリンダー2本で吊る
-  const piv=new THREE.Group();piv.position.set(.95,-.62,.45);piv.rotation.z=-.55;side.add(piv);lowerPivots.push(piv);
+  const piv=new THREE.Group();piv.position.set(.75,-.55,.45);piv.rotation.z=-.55;side.add(piv);lowerPivots.push(piv);
   const lw=new THREE.Mesh(lower,metal);lw.position.set(.35,0,0);piv.add(lw);
   const axle=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,2.3,12),joint);axle.rotation.x=Math.PI/2;axle.position.set(0,0,1.1);piv.add(axle);
   for(const z of[.2,1.9]){const hub=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.32,14),joint);hub.rotation.x=Math.PI/2;hub.position.set(0,0,z);piv.add(hub)}
@@ -550,8 +554,8 @@ function fighter(){
   }
   // 翼端の航法灯（右が緑、左が赤）
   const lampMat=new THREE.MeshBasicMaterial({color:s>0?'#5dff8a':'#ff4a4a'});
-  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.08,8,6),lampMat);lamp.position.set(5.2,.62,.72);side.add(lamp);
-  const lamp2=lamp.clone();lamp2.position.set(4.15,0,1.95);piv.add(lamp2);
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.08,8,6),lampMat);lamp.position.set(6.4,.55,.8);side.add(lamp);
+  const lamp2=lamp.clone();lamp2.position.set(5.5,0,2.2);piv.add(lamp2);
   // 双発エンジンの排気口
   const noz=new THREE.Mesh(new THREE.CylinderGeometry(.3,.27,.7,16,1,true),joint);noz.rotation.x=Math.PI/2;noz.position.set(.3,-.12,4.1);side.add(noz);
   const lip=new THREE.Mesh(new THREE.TorusGeometry(.3,.04,6,18),dark);lip.position.set(.3,-.12,4.45);side.add(lip);
@@ -559,7 +563,7 @@ function fighter(){
  }
  g.userData.lowerPivots=lowerPivots;
  g.userData.exhaust=[new V3(-.3,-.12,4.5),new V3(.3,-.12,4.5)];
- g.userData.lamps=[[new V3(5.2,.62,.72),[.4,1,.55]],[new V3(-5.2,.62,.72),[1,.3,.3]]];
+ g.userData.lamps=[[new V3(6.4,.55,.8),[.4,1,.55]],[new V3(-6.4,.55,.8),[1,.3,.3]]];
  return g;
 }
 /* ---------- ボス：翼とエンジンの付いた空飛ぶ戦艦（長さ約64m、翼の幅約84m）。船首が +z ---------- */
