@@ -10,6 +10,8 @@
 | ヨット | 小型ヨットで3つのブイを周回する帆走シミュレーター | [yacht.html](https://okuyamashin.github.io/some024/yacht.html) |
 | 弁才船 | 江戸時代の木造和船を横帆と櫓で走らせるシミュレーター | [bezaisen.html](https://okuyamashin.github.io/some024/bezaisen.html) |
 
+ブラウザの言語設定が日本語なら日本語で、それ以外なら英語で表示されます。URL の末尾に `?lang=en` か `?lang=ja` を付けると、言語を指定して開けます。
+
 インストールもビルドも不要です。どのページも HTML 1枚に CSS と JavaScript が収まっていて、3D 描画に [three.js](https://threejs.org/) r128 を CDN から読み込みます。
 
 ---
@@ -122,6 +124,7 @@ index.html               トップ。brigantine.html へ移動する入口と、
 brigantine.html          Salt & Gunpowder（砲撃決闘）本体
 brigantine-audio.js      決闘のサウンド（Web Audio で合成）
 brigantine-materials.js  船体・甲板・帆の質感（テクスチャと帆の紋章）
+lang.js                  表示言語の切り替え（日本語／英語）
 yacht.html               ヨット帆走シミュレーター
 bezaisen.html            弁才船帆走シミュレーター
 assets/

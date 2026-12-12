@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>弁才船 帆走シミュレーター</title>
+<title data-en="Bezaisen Sailing Simulator">弁才船 帆走シミュレーター</title>
 <meta name="claude:search" content="江戸時代の木造和船・弁才船（千石船）を3Dで走らせる帆走シミュレーター。一枚の大きな横帆の帆桁を回して風をとらえ、凪や向かい風では船尾の櫓をこいで進む。自動操縦で3つのブイを周回し、波・海流・風の強さを変えられる。和船、帆船シム、セーリングゲーム。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -74,50 +74,51 @@ dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="弁才船と海の3D表示"></canvas>
+<canvas id="c" aria-label="弁才船と海の3D表示" data-en-aria-label="3D view of a bezaisen and the sea"></canvas>
 <header class="g">
- <h1>弁才船 帆走シミュレーター</h1>
- <p>一枚の大きな横帆の帆桁を回して風をとらえる。風上には弱いので、凪や向かい風では櫓をこぐ。</p>
+ <h1 data-en="Bezaisen Sailing Simulator">弁才船 帆走シミュレーター</h1>
+  <p data-en="An Edo-period Japanese cargo ship. Swing the yard of her single great square sail to catch the wind. She sails poorly to windward, so in calms and headwinds the crew row with sculling oars (ro).">一枚の大きな横帆の帆桁を回して風をとらえる。風上には弱いので、凪や向かい風では櫓をこぐ。</p>
 </header>
-<button id="gear" class="g">海況 ▾</button>
+<button id="gear" class="g" data-en="Conditions ▾">海況 ▾</button>
 <aside id="panel" class="g">
- <h2>海況</h2>
+ <h2 data-en="Conditions">海況</h2>
  <div class="pre">
-  <button data-p="calm">凪ぎ</button>
-  <button data-p="fair">順風</button>
-  <button data-p="storm">時化</button>
+  <button data-p="calm" data-en="Calm">凪ぎ</button>
+  <button data-p="fair" data-en="Fair wind">順風</button>
+  <button data-p="storm" data-en="Storm">時化</button>
  </div>
  <div id="sliders"></div>
- <label class="chk"><input type="checkbox" id="pilot" checked> 自動操縦（ブイを自動で周回）</label>
- <label class="chk"><input type="checkbox" id="oarAuto" checked> 風が弱い・止まったら櫓でこぐ</label>
- <label class="chk"><input type="checkbox" id="auto"> 帆桁を自動で回す</label>
- <label class="chk"><input type="checkbox" id="follow" checked> カメラを船の向きに追従</label>
- <button id="reset">スタート地点に戻る</button>
- <p class="keys">自動操縦中に舵や帆桁を操作すると手動に切り替わります。<br>← → / A D：舵　↑ ↓ / W S：帆桁を回す　R：櫓<br>ドラッグ：視点　ホイール・ピンチ：ズーム</p>
+ <label class="chk"><input type="checkbox" id="pilot" checked> <span data-en="Autopilot (laps the buoys for you)">自動操縦（ブイを自動で周回）</span></label>
+ <label class="chk"><input type="checkbox" id="oarAuto" checked> <span data-en="Row the oars in light air or when stalled">風が弱い・止まったら櫓でこぐ</span></label>
+ <label class="chk"><input type="checkbox" id="auto"> <span data-en="Swing the yard automatically">帆桁を自動で回す</span></label>
+ <label class="chk"><input type="checkbox" id="follow" checked> <span data-en="Camera follows the boat&#39;s heading">カメラを船の向きに追従</span></label>
+ <button id="reset" data-en="Back to the start">スタート地点に戻る</button>
+ <p class="keys" data-en="Steering or swinging the yard switches the autopilot off.<br>← → / A D: rudder　↑ ↓ / W S: swing the yard　R: oars<br>Drag: view　Wheel / pinch: zoom">自動操縦中に舵や帆桁を操作すると手動に切り替わります。<br>← → / A D：舵　↑ ↓ / W S：帆桁を回す　R：櫓<br>ドラッグ：視点　ホイール・ピンチ：ズーム</p>
 </aside>
 <section id="inst" class="g">
- <div class="big"><b id="sog">0.0</b><span>kt<br>対地速度</span></div>
+ <div class="big"><b id="sog">0.0</b><span data-en="kt<br>over ground">kt<br>対地速度</span></div>
  <dl>
-  <div><dt>針路</dt><dd id="hdg">—</dd></div>
-  <div><dt>見かけの風</dt><dd id="aw">—</dd></div>
-  <div><dt>対水速度</dt><dd id="stw">—</dd></div>
-  <div><dt>帆桁</dt><dd id="yardV">—</dd></div>
+  <div><dt data-en="Heading">針路</dt><dd id="hdg">—</dd></div>
+  <div><dt data-en="Apparent wind">見かけの風</dt><dd id="aw">—</dd></div>
+  <div><dt data-en="Through water">対水速度</dt><dd id="stw">—</dd></div>
+  <div><dt data-en="Yard">帆桁</dt><dd id="yardV">—</dd></div>
  </dl>
- <div id="mode">自動操縦</div>
- <div id="trim">帆：—</div>
- <div class="bar">帆桁<i class="mid"><s id="yardBar"></s></i></div>
- <div class="bar">舵<i class="mid"><s id="rudBar"></s></i></div>
+ <div id="mode" data-en="Autopilot">自動操縦</div>
+ <div id="trim" data-en="Sail: —">帆：—</div>
+ <div class="bar"><span data-en="Yard">帆桁</span><i class="mid"><s id="yardBar"></s></i></div>
+ <div class="bar"><span data-en="Rudder">舵</span><i class="mid"><s id="rudBar"></s></i></div>
 </section>
-<canvas id="map" class="g" aria-label="ミニマップ"></canvas>
+<canvas id="map" class="g" aria-label="ミニマップ" data-en-aria-label="Minimap"></canvas>
 <div id="touch">
- <button data-k="left" aria-label="舵を左へ">◀ 左</button>
- <button data-k="in" aria-label="帆桁を左回しに">桁 ⟲</button>
- <button id="oarBtn" aria-label="櫓をこぐ・やめる">櫓</button>
- <button data-k="out" aria-label="帆桁を右回しに">桁 ⟳</button>
- <button data-k="right" aria-label="舵を右へ">右 ▶</button>
+ <button data-k="left" aria-label="舵を左へ" data-en-aria-label="Rudder to port" data-en="◀ Left">◀ 左</button>
+ <button data-k="in" aria-label="帆桁を左回しに" data-en-aria-label="Swing the yard counterclockwise" data-en="Yard ⟲">桁 ⟲</button>
+ <button id="oarBtn" aria-label="櫓をこぐ・やめる" data-en-aria-label="Start or stop rowing" data-en="Oars">櫓</button>
+ <button data-k="out" aria-label="帆桁を右回しに" data-en-aria-label="Swing the yard clockwise" data-en="Yard ⟳">桁 ⟳</button>
+ <button data-k="right" aria-label="舵を右へ" data-en-aria-label="Rudder to starboard" data-en="Right ▶">右 ▶</button>
 </div>
 <div id="toast" class="g"></div>
-<div id="load">海を準備しています…</div>
+<div id="load" data-en="Preparing the sea…">海を準備しています…</div>
+<script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -125,7 +126,7 @@ const $=id=>document.getElementById(id);
 const D2R=Math.PI/180,KT=0.514444,G=9.81;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const DIRS=['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+const DIRS=SITE_EN?['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']:['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
 const dirName=d=>DIRS[Math.round(((d%360)+360)%360/22.5)%16];
 
 /* ---------- 設定 ---------- */
@@ -138,12 +139,12 @@ const PRESETS={
 try{Object.assign(S,JSON.parse(localStorage.getItem('bezaisen-sim')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('bezaisen-sim',JSON.stringify(S))}catch(e){}};
 const SL=[
- {id:'wind',label:'風速',min:0,max:30,step:1,fmt:v=>v+' kt'},
- {id:'windDir',label:'風向（吹いてくる方角）',min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
- {id:'gust',label:'突風の強さ',min:0,max:100,step:5,fmt:v=>v+'%'},
- {id:'cur',label:'海流の速さ',min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' kt'},
- {id:'curDir',label:'海流の向き（流れていく方角）',min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
- {id:'wave',label:'波高',min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' m'}
+ {id:'wind',label:tr('風速','Wind speed'),min:0,max:30,step:1,fmt:v=>v+' kt'},
+ {id:'windDir',label:tr('風向（吹いてくる方角）','Wind direction (from)'),min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
+ {id:'gust',label:tr('突風の強さ','Gusts'),min:0,max:100,step:5,fmt:v=>v+'%'},
+ {id:'cur',label:tr('海流の速さ','Current speed'),min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' kt'},
+ {id:'curDir',label:tr('海流の向き（流れていく方角）','Current direction (toward)'),min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
+ {id:'wave',label:tr('波高','Wave height'),min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' m'}
 ];
 $('sliders').innerHTML=SL.map(s=>`<div class="row"><label for="s-${s.id}">${s.label}<output id="o-${s.id}"></output></label><input type="range" id="s-${s.id}" min="${s.min}" max="${s.max}" step="${s.step}"></div>`).join('');
 function syncUI(){for(const s of SL){$('s-'+s.id).value=S[s.id];$('o-'+s.id).textContent=s.fmt(S[s.id])}}
@@ -407,9 +408,9 @@ function step(dt,t){
  Object.assign(B,{u,aws,cf,bestCf,bestG,awa:Math.atan2(-As,-Af),luff:aws>0.8?clamp(1-Math.abs(cf)/0.25,0,1):0});
 }
 $('auto').addEventListener('change',e=>autoTrim=e.target.checked);
-$('reset').addEventListener('click',()=>{resetBoat();toast('スタート地点に戻りました')});
+$('reset').addEventListener('click',()=>{resetBoat();toast(tr('スタート地点に戻りました','Back at the start'))});
 const setRo=(on,msg)=>{B.roOn=on;B.roT=0;$('oarBtn').classList.toggle('on',on);if(msg)toast(msg)};
-$('oarBtn').addEventListener('click',()=>setRo(!B.roOn,B.roOn?'櫓をしまいます':'櫓をこぎます'));
+$('oarBtn').addEventListener('click',()=>setRo(!B.roOn,B.roOn?tr('櫓をしまいます','Shipping the oars'):tr('櫓をこぎます','Rowing')));
 
 /* 自動操縦：次のブイへ。風上にあるときはジグザグに上る。凪で櫓をこいでいるときはまっすぐ向かう */
 function autopilot(dt){
@@ -418,7 +419,7 @@ function autopilot(dt){
  if(Math.abs(r)>=NOGO||(B.roOn&&S.wind<6)){want=brg;B.side=0}
  else{
   if(!B.side)B.side=r>=0?1:-1;
-  if(B.tackT>150&&r*B.side<-0.05){B.side=-B.side;B.tackT=0;toast('上手回し：風上へジグザグに上ります')}
+  if(B.tackT>150&&r*B.side<-0.05){B.side=-B.side;B.tackT=0;toast(tr('上手回し：風上へジグザグに上ります','Tacking: zigzagging upwind'))}
   want=wd+B.side*NOGO;
  }
  return clamp(wrap(want-B.psi)*2.2-B.r*10,-1,1);
@@ -470,8 +471,8 @@ function drawMap(env){
  const arrow=(ang,len,col,label,y0)=>{c.save();c.translate(R,y0);c.rotate(ang);c.strokeStyle=col;c.fillStyle=col;c.lineWidth=2.5;
   c.beginPath();c.moveTo(0,len/2);c.lineTo(0,-len/2);c.stroke();c.beginPath();c.moveTo(0,-len/2-5);c.lineTo(4,-len/2+2);c.lineTo(-4,-len/2+2);c.closePath();c.fill();c.restore();
   c.fillStyle=col;c.font='600 12px "Zen Kaku Gothic New",sans-serif';c.fillText(label,R,y0+len/2+14)};
- if(w>150){arrow(env.wd+Math.PI,22,'#9bd8ff','風 '+(env.ws/KT).toFixed(0)+'kt',R+R*0.35);
-  if(S.cur>0)arrow(S.curDir*D2R,16,'#5fe3c2','潮 '+S.cur.toFixed(1),R-R*0.62)}
+ if(w>150){arrow(env.wd+Math.PI,22,'#9bd8ff',tr('風 ','Wind ')+(env.ws/KT).toFixed(0)+'kt',R+R*0.35);
+  if(S.cur>0)arrow(S.curDir*D2R,16,'#5fe3c2',tr('潮 ','Current ')+S.cur.toFixed(1),R-R*0.62)}
 }
 let hudT=0;
 function hud(env){
@@ -479,20 +480,20 @@ function hud(env){
  const hd=((B.psi/D2R)%360+360)%360;
  $('hdg').textContent=String(Math.round(hd)%360).padStart(3,'0')+'° '+dirName(hd);
  const awa=B.awa/D2R;
- $('aw').textContent=(awa>=0?'右':'左')+Math.abs(awa).toFixed(0)+'° '+(B.aws/KT).toFixed(0)+'kt';
+ $('aw').textContent=(awa>=0?tr('右','Stbd '):tr('左','Port '))+Math.abs(awa).toFixed(0)+'° '+(B.aws/KT).toFixed(0)+'kt';
  $('stw').textContent=(B.u/KT).toFixed(1)+' kt';
  $('yardV').textContent=(B.gamma>=0?'⟲':'⟳')+Math.abs(B.gamma/D2R).toFixed(0)+'°';
  $('yardBar').style.left=(50+Math.min(0,B.gamma/YMAX)*50)+'%';$('yardBar').style.width=(Math.abs(B.gamma/YMAX)*50)+'%';
  $('rudBar').style.left=(50+Math.min(0,B.steer)*50)+'%';$('rudBar').style.width=(Math.abs(B.steer)*50)+'%';
- $('mode').textContent=(pilotOn?'自動操縦':'手動')+'・'+(B.roOn?'櫓でこいでいる':'帆走')+' → ブイ'+(B.next+1)+(B.lapT?'　'+fmtT(simT-B.lapT):'');
+ $('mode').textContent=(pilotOn?tr('自動操縦','Autopilot'):tr('手動','Manual'))+tr('・',' · ')+(B.roOn?tr('櫓でこいでいる','rowing'):tr('帆走','under sail'))+tr(' → ブイ',' → buoy ')+(B.next+1)+(B.lapT?'　'+fmtT(simT-B.lapT):'');
  const el=$('trim');let msg,cl='';
  const twa=Math.abs(wrap(env.wd-B.psi))/D2R;
- if(B.aws<0.8){msg='帆：風がほとんどない'}
- else if(B.cf<-0.05){msg='帆：裏帆（前から風を受けて押し戻される）';cl='bad'}
- else if(twa<NOGO/D2R-6){msg='帆：風上に向きすぎ。横帆は風上に弱い';cl='bad'}
- else if(B.cf<0.7*B.bestCf){msg='帆：帆桁を'+(B.bestG>B.gamma?'⟲':'⟳')+'へ回して風をとらえる';cl='bad'}
- else{msg='帆：よく風をはらんでいる';cl='ok'}
- if(B.roOn&&cl==='bad'){msg='櫓でこいで進んでいる';cl=''}
+ if(B.aws<0.8){msg=tr('帆：風がほとんどない','Sail: almost no wind')}
+ else if(B.cf<-0.05){msg=tr('帆：裏帆（前から風を受けて押し戻される）','Sail: taken aback (wind on the front, pushing her back)');cl='bad'}
+ else if(twa<NOGO/D2R-6){msg=tr('帆：風上に向きすぎ。横帆は風上に弱い','Sail: too close to the wind. A square sail cannot point high');cl='bad'}
+ else if(B.cf<0.7*B.bestCf){msg=tr('帆：帆桁を'+(B.bestG>B.gamma?'⟲':'⟳')+'へ回して風をとらえる','Sail: swing the yard '+(B.bestG>B.gamma?'⟲':'⟳')+' to catch the wind');cl='bad'}
+ else{msg=tr('帆：よく風をはらんでいる','Sail: full and drawing');cl='ok'}
+ if(B.roOn&&cl==='bad'){msg=tr('櫓でこいで進んでいる','Making way under oars');cl=''}
  el.textContent=msg;el.className=cl;
  drawMap(env);
 }
@@ -508,7 +509,7 @@ function frame(now){
  // 操作
  let st=(keys.right?1:0)-(keys.left?1:0);
  pilotOn=$('pilot').checked;
- if(pilotOn&&(st||keys.in||keys.out)){$('pilot').checked=pilotOn=false;toast('手動操縦に切り替えました')}
+ if(pilotOn&&(st||keys.in||keys.out)){$('pilot').checked=pilotOn=false;toast(tr('手動操縦に切り替えました','Switched to manual steering'))}
  if(pilotOn)st=autopilot(dt);
  B.steer+=clamp(st-B.steer,-dt*1.2,dt*1.2);
  if(!autoTrim&&!pilotOn){if(keys.in)B.gTarget+=dt*0.35;if(keys.out)B.gTarget-=dt*0.35}
@@ -516,8 +517,8 @@ function frame(now){
  // 櫓の自動判断：止まりかけ（6秒）か凪ならこぎ始め、帆走できる風に戻って12秒たてばやめる
  if($('oarAuto').checked){
   const sailable=env.ws>4*KT&&Math.abs(wrap(env.wd-B.psi))>NOGO-5*D2R;
-  if(!B.roOn){B.roT=(B.u<0.5||env.ws<2.5*KT)?B.roT+dt:0;if(B.roT>6)setRo(true,'船足が止まったので櫓をこぎ始めます')}
-  else{B.roT=sailable?B.roT+dt:0;if(B.roT>12)setRo(false,'風をはらんだので櫓をしまいます')}
+  if(!B.roOn){B.roT=(B.u<0.5||env.ws<2.5*KT)?B.roT+dt:0;if(B.roT>6)setRo(true,tr('船足が止まったので櫓をこぎ始めます','She has stalled, so the crew start rowing'))}
+  else{B.roT=sailable?B.roT+dt:0;if(B.roT>12)setRo(false,tr('風をはらんだので櫓をしまいます','The sail is drawing, shipping the oars'))}
  }
  B.ro+=((B.roOn?1:0)-B.ro)*Math.min(1,dt*0.8);
  B.rowPh+=dt*Math.PI*1.4*B.ro;
@@ -548,8 +549,8 @@ function frame(now){
   m.body.material=i===B.next?markMatOn:markMatOff;m.flag.material.color.set(i===B.next?'#e2502c':'#f2c230');m.flag.rotation.y=env.wd+Math.PI/2});
  const nm=MARKS[B.next];
  if(Math.hypot(nm.x-B.x,nm.z-B.z)<32){
-  if(B.next===MARKS.length-1){const lap=simT-B.lapT;const nb=best===null||lap<best;if(nb)best=lap;toast('1周 '+fmtT(lap)+(nb?'　最速！':'　最速 '+fmtT(best)));B.next=0;B.lapT=simT}
-  else{if(B.next===0&&B.lapT===0)B.lapT=simT;toast('ブイ'+(B.next+1)+' 通過 → 次はブイ'+(B.next+2));B.next++}
+  if(B.next===MARKS.length-1){const lap=simT-B.lapT;const nb=best===null||lap<best;if(nb)best=lap;toast(tr('1周 ','Lap ')+fmtT(lap)+(nb?tr('　最速！','  New best!'):tr('　最速 ','  Best ')+fmtT(best)));B.next=0;B.lapT=simT}
+  else{if(B.next===0&&B.lapT===0)B.lapT=simT;toast(tr('ブイ'+(B.next+1)+' 通過 → 次はブイ'+(B.next+2),'Buoy '+(B.next+1)+' rounded → next is buoy '+(B.next+2)));B.next++}
  }
  // 航跡
  wakeT+=dt;const spd=Math.abs(B.u);

@@ -7,7 +7,7 @@ class DuelAudio {
  }
  async start(){
   if(!this.ctx){
-   const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('このブラウザでは音声を再生できません');
+   const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error(globalThis.SITE_EN?'This browser cannot play audio':'このブラウザでは音声を再生できません');
    this.ctx=new Audio();const c=this.ctx;
    this.master=c.createGain();this.limiter=c.createDynamicsCompressor();this.limiter.threshold.value=-14;this.limiter.knee.value=14;this.limiter.ratio.value=8;this.limiter.attack.value=.003;this.limiter.release.value=.25;
    this.master.connect(this.limiter);this.limiter.connect(c.destination);
