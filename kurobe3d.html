@@ -30,6 +30,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 #stats{position:fixed;left:16px;bottom:10px;font:11px/1 ui-monospace,Menlo,monospace;color:rgba(220,225,240,.6);pointer-events:none}
 .tag{position:fixed;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;font-size:12px;letter-spacing:.1em;pointer-events:none}
 #slowTag{top:16px;background:rgba(255,179,71,.18);border:1px solid rgba(255,179,71,.5);color:var(--acc)}
+#photoMsg{top:84px;background:rgba(12,14,24,.62);border:1px solid var(--line);color:var(--dim)}
 #smokeTag{top:50px;background:rgba(200,200,205,.16);border:1px solid rgba(220,220,225,.4);color:#e6e6ea}
 .tag[hidden]{display:none}
 #boss{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:260px;height:5px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;pointer-events:none}
@@ -56,6 +57,11 @@ header p{margin:0;color:var(--dim);font-size:12px}
  <div class="seg" id="views">
   <button data-v="chase" aria-pressed="true" data-en="Behind">後方</button>
   <button data-v="cockpit" aria-pressed="false" data-en="Cockpit">コックピット</button>
+ </div>
+ <h2 data-en="Ground">地表</h2>
+ <div class="seg" id="grounds">
+  <button data-g="photo" aria-pressed="true" data-en="Aerial photo">航空写真</button>
+  <button data-g="color" aria-pressed="false" data-en="Colored by height">標高で色分け</button>
  </div>
  <h2 data-en="Flight">飛び方</h2>
  <label class="chk"><input type="checkbox" id="thru" checked><span data-en="Fly into the smoke">煙に突っ込む</span></label>
@@ -96,8 +102,9 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <div id="boss" hidden><i id="bossBar"></i></div>
 <div id="stats"></div>
 <div id="hud" hidden></div>
+<div id="photoMsg" class="tag" hidden></div>
 <div id="mapWrap" class="g" hidden><canvas id="map"></canvas></div>
-<p id="credit"><span data-en="Elevation: ">標高：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (elevation tiles), processed">地理院タイル（標高タイル）を加工して作成</a></p>
+<p id="credit"><span data-en="Elevation: ">標高：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (elevation tiles), processed">地理院タイル（標高タイル）を加工して作成</a><span data-en=" · Photo: "> · 写真：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (seamless photo)">地理院タイル（全国最新写真）</a></p>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -292,7 +299,8 @@ function buildTerrain(){
  for(const [x,z] of riverPts){const [px,py]=toPix(x,z),c0=Math.round(px/STEP),r0=Math.round(py/STEP),hr=lowAround(x,z,25);
   for(let dr=-3;dr<=3;dr++)for(let dc=-3;dc<=3;dc++){const c=c0+dc,r=r0+dr;if(c<0||r<0||c>=cols||r>=rows)continue;const i=r*cols+c,m=Math.abs(dr)+Math.abs(dc);if(m<=1&&pos[i*3+1]<hr+4||pos[i*3+1]<hr+1.2)water[i]=1}}
  // 色：低い所は緑、中腹は紅葉、上は岩、頂は初冠雪（黒部の「三段紅葉」）
- const uv=new Float32Array(cols*rows*2);for(let i=0;i<cols*rows;i++){uv[i*2]=pos[i*3]/48;uv[i*2+1]=pos[i*3+2]/48}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+ // UV は範囲全体で 0〜1（航空写真をそのまま貼る）。色分けの細かい模様は repeat で約48mごとに繰り返す
+ const uv=new Float32Array(cols*rows*2);for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const i=r*cols+c;uv[i*2]=c*STEP/(TW-1);uv[i*2+1]=1-r*STEP/(TH-1)}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
  const nrm=g.attributes.normal.array,C=(h)=>new THREE.Color(h);
  const green=C('#3d5a2c'),green2=C('#4f6a35'),red=C('#8a3b26'),orange=C('#a6642f'),yellow=C('#a8913f'),brown=C('#6f5a40'),rock=C('#7d776c'),rock2=C('#5f5a52'),snow=C('#eef1f4'),river=C('#3f7f86'),tmp=new THREE.Color();
  for(let i=0;i<cols*rows;i++){
@@ -309,12 +317,43 @@ function buildTerrain(){
   col[i*3]=tmp.r;col[i*3+1]=tmp.g;col[i*3+2]=tmp.b;
  }
  g.setAttribute('color',new THREE.BufferAttribute(col,3));
- const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0,map:detailTex()}));
- scene.add(mesh);
+ const dt=detailTex();dt.repeat.set(TW*MPP/48,TH*MPP/48);
+ colorMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0,map:dt});
+ terrainMesh=new THREE.Mesh(g,colorMat);
+ scene.add(terrainMesh);
  // 地形の外側：霧に溶ける広い地面
  let lo=1e9;for(let i=0;i<DEM.length;i+=97)lo=Math.min(lo,DEM[i]);
  const skirt=new THREE.Mesh(new THREE.PlaneGeometry(80000,80000),new THREE.MeshBasicMaterial({color:FOG_COLOR}));skirt.rotation.x=-Math.PI/2;skirt.position.y=lo-30;scene.add(skirt);
  return cols*rows;
+}
+let terrainMesh=null,colorMat=null,photoMat=null;
+/* ---------- 航空写真：地理院タイル「全国最新写真（シームレス）」ズーム15を1枚の画像につなぐ ---------- */
+// ズーム15のタイルは、ズーム14のタイル1枚を縦横2枚ずつに割ったもの（1画素 約4.8m）
+async function loadPhoto(onProgress){
+ const z=TILE_Z+1,nx=NX*2,ny=NY*2,max=renderer.capabilities.maxTextureSize;
+ const k=Math.min(1,max/Math.max(nx,ny)/256),ts=Math.floor(256*k);// 大きすぎる端末では縮めて貼る
+ const c=document.createElement('canvas');c.width=nx*ts;c.height=ny*ts;const g=c.getContext('2d');
+ g.fillStyle='#6f7a64';g.fillRect(0,0,c.width,c.height);
+ let done=0,failed=0;
+ const jobs=[];
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)jobs.push((async()=>{
+  try{const img=new Image();img.crossOrigin='anonymous';img.src=`https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${TX0*2+i}/${TY0*2+j}.jpg`;await img.decode();g.drawImage(img,i*ts,j*ts,ts,ts)}catch(e){failed++}
+  done++;onProgress(done/jobs.length);
+ })());
+ await Promise.all(jobs);
+ if(failed===jobs.length)throw Error('photo');
+ // 端は霧の色へ溶かす（色分けと同じ幅）
+ const e=90/TW*c.width;
+ const W=c.width,H=c.height,fog='#'+FOG_COLOR.getHexString(),edge=(x0,y0,x1,y1,rx,ry,rw,rh)=>{const gr=g.createLinearGradient(x0,y0,x1,y1);gr.addColorStop(0,fog);gr.addColorStop(1,'rgba(180,195,210,0)');g.fillStyle=gr;g.fillRect(rx,ry,rw,rh)};
+ edge(0,0,e,0,0,0,e,H);edge(W,0,W-e,0,W-e,0,e,H);edge(0,0,0,e,0,0,W,e);edge(0,H,0,H-e,0,H-e,W,e);
+ const t=new THREE.CanvasTexture(c);t.anisotropy=renderer.capabilities.getMaxAnisotropy();t.minFilter=THREE.LinearMipmapLinearFilter;
+ // 写真にはもう陰影が写っているので、光の当たり方は弱めにして明るさを保つ
+ photoMat=new THREE.MeshLambertMaterial({map:t,color:new THREE.Color(.62,.6,.56)});
+ return failed;
+}
+function setGround(mode){
+ opt.ground=mode;press($('grounds'),'g',mode);
+ if(terrainMesh)terrainMesh.material=mode==='photo'&&photoMat?photoMat:colorMat;
 }
 // 近くで見たときの細かいまだら（木々や岩のつぶつぶ）
 function detailTex(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#c8c8c8';x.fillRect(0,0,256,256);
@@ -408,7 +447,7 @@ const PAL={
 const palAt=(pal,t)=>PAL[pal][Math.min(RAMP-1,Math.max(0,Math.floor(t*(RAMP-1))))];
 
 /* ---------- 設定 ---------- */
-const opt={view:'chase',thru:true,auto:true,speed:140,type:'large',pal:'fire',size:1,layers:{flash:1,ring:1,fire:1,sparks:1,debris:1,smoke:1,embers:1},shake:true,slow:false,haze:true};
+const opt={ground:'photo',view:'chase',thru:true,auto:true,speed:140,type:'large',pal:'fire',size:1,layers:{flash:1,ring:1,fire:1,sparks:1,debris:1,smoke:1,embers:1},shake:true,slow:false,haze:true};
 function press(group,attr,value){for(const b of group.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset[attr]===value))}
 function seg(id,attr,key){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;opt[key]=b.dataset[attr];press($(id),attr,opt[key])})}
 seg('views','v','view');seg('types','t','type');seg('palettes','p','pal');
@@ -782,6 +821,12 @@ function frame(now){
   msg.remove();$('hud').hidden=false;$('mapWrap').hidden=false;
   steer(0);
   last=performance.now();requestAnimationFrame(frame);
+  // 航空写真は飛びながら読み込み、そろったら貼り替える
+  $('grounds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setGround(b.dataset.g)});
+  const pm=$('photoMsg');pm.hidden=false;
+  loadPhoto(f=>pm.textContent=tr('航空写真を読み込んでいます… ','Loading aerial photos… ')+Math.round(f*100)+'%')
+   .then(n=>{if(n)console.warn(n+' photo tiles failed');pm.hidden=true;setGround(opt.ground)})
+   .catch(e=>{console.error(e);pm.textContent=tr('航空写真を読み込めませんでした（色分けで表示）','Could not load aerial photos (showing colors)');setTimeout(()=>pm.hidden=true,5000)});
   schedule(1,()=>{const p=player.pos.clone().addScaledVector(player.T,140).addScaledVector(player.R,8);keepAbove(p,6);blast('large',p.x,p.y,p.z,1,'fire')});
  }catch(e){console.error(e);msg.textContent=tr('国土地理院の標高データを読み込めませんでした（ネット接続が必要です）','Could not load the GSI elevation data (an internet connection is needed)')}
 })();
