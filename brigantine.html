@@ -3,11 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>波間の決闘 — ブリガンティン</title>
+<title>Salt &amp; Gunpowder</title>
+<meta name="description" content="荒海ですれ違う帆船の砲撃決闘。波を読み、引きつけて、スペースキーで撃つ。">
+<link rel="canonical" href="https://okuyamashin.github.io/some024/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Salt &amp; Gunpowder">
+<meta property="og:description" content="荒海ですれ違う帆船の砲撃決闘。波を読み、引きつけて、スペースキーで撃つ。">
+<meta property="og:site_name" content="Salt &amp; Gunpowder">
+<meta property="og:url" content="https://okuyamashin.github.io/some024/">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:image" content="https://okuyamashin.github.io/some024/assets/salt-and-gunpowder-og.jpg">
+<meta property="og:image:secure_url" content="https://okuyamashin.github.io/some024/assets/salt-and-gunpowder-og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="単眼鏡の中の帆船と、Salt &amp; Gunpowderのタイトル">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Salt &amp; Gunpowder">
+<meta name="twitter:description" content="荒海の帆船決闘。引きつけて、撃て。">
+<meta name="twitter:image" content="https://okuyamashin.github.io/some024/assets/salt-and-gunpowder-og.jpg">
+<meta name="twitter:image:alt" content="単眼鏡の中の帆船と、Salt &amp; Gunpowderのタイトル">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Shippori+Mincho:wght@700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IM+Fell+English+SC&family=Shippori+Mincho:wght@700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--ink:#eef2f5;--dim:#aebdca;--glass:rgba(9,20,34,.78);--line:rgba(220,235,255,.15);--acc:#d9a441;--bad:#e2502c}
 *{box-sizing:border-box;min-width:0}
@@ -85,24 +104,35 @@ header{max-width:440px}header .eyebrow{font-size:10px;letter-spacing:.18em;color
 @media(max-width:600px){#audioPanel{right:8px;top:8px;width:225px}#audioPanel summary{font-size:12px}header{max-width:calc(100% - 150px)}}
 #spyglass{position:fixed;inset:0;z-index:2;pointer-events:none;background:radial-gradient(circle at center,transparent 0,transparent 30vmin,rgba(8,10,12,.65) 31vmin,#080a0b 33vmin);opacity:1}#spyglass::after{content:"";position:absolute;left:50%;top:50%;width:62vmin;height:62vmin;transform:translate(-50%,-50%);border:2px solid rgba(188,153,88,.6);border-radius:50%;box-shadow:inset 0 0 25px rgba(31,27,17,.5)}header,#battle,#touch,#inst{z-index:3}#touch #introSkip{font-size:12px;min-width:100px}#introSkip[hidden]{display:none}
 @media(max-width:600px){#touch #introSkip{min-width:75px;max-width:90px;font-size:10px}}
+#wordmark{position:fixed;left:22px;top:20px;z-index:3;margin:0;color:rgba(239,224,190,.42);font:400 clamp(20px,2.6vw,34px)/1.1 "IM Fell English SC",Georgia,serif;letter-spacing:.045em;text-shadow:0 1px 3px rgba(4,16,24,.25);pointer-events:none;user-select:none;white-space:nowrap}
+@media(max-width:600px){#wordmark{left:12px;top:16px;max-width:calc(100% - 160px);white-space:normal;font-size:22px;line-height:1.05}}
+body.thumbnail #audioPanel,body.thumbnail #inst,body.thumbnail #battle,body.thumbnail #touch,body.thumbnail #toast{display:none}
+body.thumbnail #wordmark{left:60px;top:190px;width:460px;max-width:none;white-space:normal;font-size:68px;line-height:1.08;letter-spacing:.025em;color:rgba(233,218,182,.9);text-shadow:none}
+body.thumbnail #wordmark::before{content:"";display:block;width:58px;height:2px;background:#a88c54;margin-bottom:28px;opacity:.65}
+body.thumbnail #wordmark::after{content:"A BROADSIDE DUEL";display:block;font:500 13px/1.5 "Barlow Condensed",sans-serif;letter-spacing:.26em;color:rgba(202,186,151,.65);margin-top:24px}
+body.thumbnail #spyglass{background:radial-gradient(circle at 75% 50%,transparent 0,transparent 251px,rgba(8,10,12,.65) 257px,#080a0b 265px)}
+body.thumbnail #spyglass::after{left:75%;width:520px;height:520px;border-color:rgba(188,153,88,.45)}
 </style>
 </head>
 <body>
+<h1 id="wordmark" lang="en">Salt &amp; Gunpowder</h1>
 <canvas id="c" aria-label="ブリガンティン帆船と海の3D表示"></canvas>
-<header class="g"><p class="eyebrow">BRIGANTINE · BROADSIDE DUEL</p><h1>波間の決闘</h1><p>射程外から接近。射程内に入ると砲門へズーム。</p></header>
 <details id="audioPanel" class="g"><summary>音量・サウンド</summary><button id="soundToggle">音を再生</button><p id="audioState">クリック・キー操作で環境音が始まります</p><div id="audioSliders"></div></details>
 <details id="inst" class="g"><summary>航海情報</summary><div class="inst-body"><div class="eyebrow">YOUR SHIP · 青旗</div><div class="big"><b id="sog">0.0</b><span>kt / 全自動航行</span></div><dl><div><dt>敵船まで</dt><dd id="range">—</dd></div><div><dt>船体の傾き</dt><dd id="heel">—</dd></div><div><dt>左舷2門</dt><dd id="port">装填済</dd></div><div><dt>右舷2門</dt><dd id="starboard">装填済</dd></div></dl><div id="mode">接近中</div><div id="trim">船体に1発命中で決着</div></div></details>
 <div id="spyglass" aria-hidden="true"></div>
 <div id="battle" class="g" aria-live="polite"><span id="phase">第1航過</span><strong id="status">敵船と接近中</strong><span id="shotLog">波を読んで、すれ違いざまに撃つ。</span></div>
-<div id="touch"><button id="fire">SPACE · 片舷射撃</button><button id="introSkip">砲戦へ</button><button id="restart">再戦</button></div>
+<div id="touch"><button id="fire">SPACE · 片舷射撃</button><button id="introSkip">砲戦へ</button><button id="pause" aria-pressed="false" title="ポーズ / 再開（P）">ポーズ</button><button id="restart">再戦</button></div>
 <div id="result" class="g" hidden><p class="eyebrow">DUEL ENDED</p><h2 id="resultTitle"></h2><p id="resultText"></p><button id="again">もう一度決闘する</button></div>
 <div id="toast" class="g"></div>
 <div id="load">海を準備しています…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="brigantine-audio.js"></script>
+<script src="brigantine-materials.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
+const thumbnailMode=new URLSearchParams(location.search).has('thumbnail');
+if(thumbnailMode)document.body.classList.add('thumbnail');
 const D2R=Math.PI/180,KT=0.514444,G=9.81;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -110,11 +140,12 @@ const DIRS=['北','北北東','北東','東北東','東','東南東','南東','�
 const dirName=d=>DIRS[Math.round(((d%360)+360)%360/22.5)%16];
 
 /* ---------- 音量と音声の開始 ---------- */
+let paused=false;
 const audio=new DuelAudio();
 const audioLabels={master:'全体音量',wind:'風',waves:'船に当たる波',wood:'木のきしみ',cannon:'砲撃',flyby:'敵弾の風切り',impact:'命中・破裂',splash:'砲弾の着水'};
 $('audioSliders').innerHTML=Object.entries(audioLabels).map(([key,label])=>`<div class="row"><label for="volume-${key}">${label}<output id="volume-value-${key}">${Math.round(audio.levels[key]*100)}%</output></label><input id="volume-${key}" type="range" min="0" max="100" value="${Math.round(audio.levels[key]*100)}"></div>`).join('');
 for(const key in audioLabels)$('volume-'+key).addEventListener('input',e=>{audio.setLevel(key,+e.target.value/100);$('volume-value-'+key).textContent=e.target.value+'%'});
-async function startAudio(){try{await audio.start();$('soundToggle').textContent=audio.muted?'ミュート解除':'ミュート';$('audioState').textContent=audio.muted?'ミュート中':'荒海と船の音を再生中'}catch(e){$('audioState').textContent=e.message}}
+async function startAudio(){if(paused){$('audioState').textContent='ポーズ中';return}try{await audio.start();if(paused){await audio.ctx.suspend();return}$('soundToggle').textContent=audio.muted?'ミュート解除':'ミュート';$('audioState').textContent=audio.muted?'ミュート中':'荒海と船の音を再生中'}catch(e){$('audioState').textContent=e.message}}
 $('soundToggle').addEventListener('click',()=>{if(!audio.ctx){startAudio();return}audio.setMuted(!audio.muted);startAudio()});
 addEventListener('pointerdown',e=>{if(!e.target.closest('#soundToggle'))startAudio()},{capture:true});
 addEventListener('keydown',()=>startAudio(),{capture:true});
@@ -213,14 +244,9 @@ const bAt=t=>t<0.5?BEAM*Math.pow(Math.sin(Math.PI/2*t/0.5),0.6):BEAM*(1-0.32*((t
 const shAt=t=>3.3+1.0*(1-t/0.45)**2*(t<0.45?1:0)+0.9*Math.max(0,(t-0.75)/0.25);
 const dAt=t=>0.5+1.9*Math.pow(Math.sin(Math.PI*Math.min(1,0.03+t*0.97)),0.5);
 const deckAt=t=>shAt(t)-0.95;
-function timberTexture(){
- const c=document.createElement('canvas');c.width=256;c.height=512;const x=c.getContext('2d');x.fillStyle='#ddd4c4';x.fillRect(0,0,256,512);
- for(let i=0;i<180;i++){const y=(i*47)%512;x.strokeStyle=`rgba(62,42,23,${.04+(i%5)*.015})`;x.beginPath();x.moveTo(0,y);for(let j=0;j<=16;j++)x.lineTo(j*16,y+Math.sin(j*.7+i)*2);x.stroke()}
- for(let y=0;y<512;y+=64){x.fillStyle='rgba(25,20,15,.3)';x.fillRect(0,y,256,2);for(let z=12;z<256;z+=80){x.beginPath();x.arc(z,y+5,1.5,0,Math.PI*2);x.fill()}}
- const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t;
-}
-const timber=timberTexture();
-const mStd=(c,r=.7,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m,map:typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)&&parseInt(c.slice(1,3),16)>parseInt(c.slice(5,7),16)*1.25?timber:null});
+const shipMaterials=createShipMaterials(THREE,renderer);
+const woodColors=new Set(['#7a5230','#4a3220','#5a3a1e','#c9a77a','#b48a5c','#6b4a2a','#67432b','#d2a55a']);
+const mStd=(c,r=.7,m=0)=>woodColors.has(c)?shipMaterials.timberMaterial(c,r,m):new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
 const box=(w,h,d,m,x,y,z,parent=tilt)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);parent.add(o);return o};
 const cyl=(r1,r2,h,m,parent=tilt)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,10),m);parent.add(o);return o};
 // 2点を結ぶ円柱
@@ -231,28 +257,25 @@ function spar(a,b,r,m,parent=tilt){const A=new THREE.Vector3(...a),Bv=new THREE.
  const half=[[1.04,1],[1.062,0.885],[1.065,0.875,'b'],[1.078,0.785,'b'],[1.08,0.775],[1.06,0.6],[0.98,0.4],[0.82,0.22],[0.58,0.09],[0.3,0.02]];
  const N=60,prof=half.map(([x,y,c])=>[-x,y,c]).concat([[0,0]],half.slice().reverse());
  const M=prof.length-1,pos=[],col=[],uv=[],idx=[];
- const cBlack=new THREE.Color('#1b1c1f'),cBand=new THREE.Color('#d2a55a'),cCopper=new THREE.Color('#a8603a');
+ const cBlack=new THREE.Color('#35373b'),cBand=new THREE.Color('#edc981'),cCopper=new THREE.Color('#a8603a');
  for(let i=0;i<=N;i++){const t=i/N,z=BOW+LEN*t,b=bAt(t),sh=shAt(t),d=dAt(t);
   prof.forEach(([px,py,tag],j)=>{const y=-d+(sh+d)*py;pos.push(b*px,y,z);uv.push(t*8,j/M*2);
    const c=tag?cBand:(y<0.25?cCopper:cBlack);col.push(c.r,c.g,c.b)})}
  for(let i=0;i<N;i++)for(let j=0;j<M;j++){const a=i*(M+1)+j,b=a+M+1;idx.push(a,b,a+1,b,b+1,a+1)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
- tilt.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,map:timber,roughness:.65,side:THREE.DoubleSide})));
+ tilt.add(new THREE.Mesh(g,shipMaterials.hull));
  // 船尾の板（トランサム）
- const tp=[],ti=[],last=N*(M+1),sz=LEN/2;
- for(let j=0;j<=M;j++){tp.push(pos[(last+j)*3],pos[(last+j)*3+1],sz)}
- tp.push(0,shAt(1),sz);for(let j=0;j<M;j++)ti.push(M+1,j,j+1);
- const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(tp,3));tg.setIndex(ti);tg.computeVertexNormals();
- tilt.add(new THREE.Mesh(tg,mStd('#1b1c1f',.5)));
+ const tp=[],tu=[],ti=[],last=N*(M+1),sz=LEN/2;
+ for(let j=0;j<=M;j++){tp.push(pos[(last+j)*3],pos[(last+j)*3+1],sz);tu.push(pos[(last+j)*3]/3,pos[(last+j)*3+1]/1.5)}
+ tp.push(0,shAt(1),sz);tu.push(0,shAt(1)/1.5);for(let j=0;j<M;j++)ti.push(M+1,j,j+1);
+ const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(tp,3));tg.setAttribute('uv',new THREE.Float32BufferAttribute(tu,2));tg.setIndex(ti);tg.computeVertexNormals();
+ const sternMaterial=shipMaterials.timberMaterial('#35373b',.85);tilt.add(new THREE.Mesh(tg,sternMaterial));
  // 甲板
- const wood=(()=>{const c=document.createElement('canvas');c.width=256;c.height=256;const x=c.getContext('2d');x.fillStyle='#c9a77a';x.fillRect(0,0,256,256);
-  for(let i=0;i<16;i++){x.fillStyle='rgba(80,55,30,.5)';x.fillRect(i*16,0,1.5,256);x.fillStyle='rgba(80,55,30,.25)';x.fillRect(i*16,(i*53)%256,16,1.5)}
-  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t})();
  const dp=[],du=[],di=[];
- for(let i=0;i<=N;i++){const t=i/N,z=BOW+LEN*t,b=bAt(t)*1.02,y=deckAt(t);dp.push(-b,y,z,b,y,z);du.push(0,t*8,1.6,t*8);if(i<N)di.push(2*i,2*i+2,2*i+1,2*i+1,2*i+2,2*i+3)}
+ for(let i=0;i<=N;i++){const t=i/N,z=BOW+LEN*t,b=bAt(t)*1.02,y=deckAt(t);dp.push(-b,y,z,b,y,z);du.push(-b/1.5,t*10,b/1.5,t*10);if(i<N)di.push(2*i,2*i+2,2*i+1,2*i+1,2*i+2,2*i+3)}
  const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.Float32BufferAttribute(dp,3));dg.setAttribute('uv',new THREE.Float32BufferAttribute(du,2));dg.setIndex(di);dg.computeVertexNormals();
- tilt.add(new THREE.Mesh(dg,new THREE.MeshStandardMaterial({map:wood,roughness:.9,side:THREE.DoubleSide})));
+ tilt.add(new THREE.Mesh(dg,shipMaterials.deck));
  // 手すり（舷縁の笠木）
  const rail=mStd('#5a3a1e',.6);
  for(let i=1;i<N;i+=1){const t=i/N,t2=(i+1)/N;for(const sd of[-1,1]){
@@ -296,21 +319,14 @@ for(const[z,d,h]of[[FORE_Z,FD,15],[MAIN_Z,MD,16]])box(1.6,0.2,1.4,mStd('#4a3220'
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(L,3));
  tilt.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:'#2a241c'})))}
 // 帆の布
-const clothTex=(()=>{const c=document.createElement('canvas');c.width=512;c.height=512;const x=c.getContext('2d');
- x.fillStyle='#f3eee2';x.fillRect(0,0,512,512);
- for(let i=0;i<512;i+=3){x.fillStyle='rgba(95,77,50,.06)';x.fillRect(i,0,1,512);x.fillRect(0,i,512,1)}
- for(let i=0;i<50;i++){x.fillStyle='rgba(120,95,60,.025)';x.beginPath();x.ellipse((i*173)%512,(i*97)%512,12+i%20,5+i%13,0,0,Math.PI*2);x.fill()}
- for(let i=0;i<=14;i++){const X=i*512/14;x.fillStyle='rgba(120,105,80,.35)';x.fillRect(X-1,0,2,512)}
- x.fillStyle='rgba(120,105,80,.3)';x.fillRect(0,0,512,6);x.fillRect(0,506,512,6);x.fillRect(0,0,6,512);x.fillRect(506,0,6,512);
- return new THREE.CanvasTexture(c)})();
-const sailMat=new THREE.MeshStandardMaterial({map:clothTex,roughness:.85,side:THREE.DoubleSide});
+const sailMat=shipMaterials.sail;
 // 横帆：帆桁から吊るす四角い帆
-function squareSail(parent,wTop,wBot,h){
+function squareSail(parent,wTop,wBot,h,crest=false){
  const NU=14,NV=10,p=new Float32Array((NU+1)*(NV+1)*3),uv=[],idx=[];
  for(let v=0;v<=NV;v++)for(let u=0;u<=NU;u++)uv.push(u/NU,1-v/NV);
  for(let v=0;v<NV;v++)for(let u=0;u<NU;u++){const a=v*(NU+1)+u,b=a+NU+1;idx.push(a,b,a+1,a+1,b,b+1)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
- parent.add(new THREE.Mesh(g,sailMat));
+ parent.add(new THREE.Mesh(g,crest?shipMaterials.blueSail:sailMat));
  return(side,belly,flutter,t)=>{
   for(let v=0;v<=NV;v++){const fv=v/NV,w=wTop+(wBot-wTop)*fv;for(let u=0;u<=NU;u++){const fu=u/NU,i=(v*(NU+1)+u)*3,bw=4*fu*(1-fu),pr=0.3+0.7*Math.sin(Math.PI*fv*0.9);
    p[i]=(fu-0.5)*w;p[i+1]=-0.35-fv*h;p[i+2]=side*belly*bw*pr+flutter*Math.sin(t*9+fu*7+fv*4)*0.2*bw*fv}}
@@ -335,7 +351,7 @@ const yards=[],sqSails=[];
 for(const[y,span,wTop,wBot,h]of[[FD+13,18,17,18.5,8.6],[FD+22.5,14,12.5,16.5,9.0]]){
  const yd=new THREE.Group();yd.position.set(0,y,FORE_Z+0.45);tilt.add(yd);
  spar([-span/2,0,0],[span/2,0,0],0.2,mStd('#6b4a2a',.6),yd);
- yards.push(yd);sqSails.push(squareSail(yd,wTop,wBot,h));
+ yards.push(yd);sqSails.push(squareSail(yd,wTop,wBot,h,y<FD+20));
 }
 // 後ろマスト：ガフ帆（ブームとガフに張る縦帆）
 const boom=new THREE.Group();boom.position.set(0,MD+3.2,MAIN_Z+0.4);tilt.add(boom);
@@ -396,6 +412,7 @@ function armShip(root){
 for(const o of oars){o.outer.visible=false}
 const playerGuns=armShip(tilt);
 const enemyBoat=boat.clone(true),enemyTilt=enemyBoat.children[0];scene.add(enemyBoat);
+enemyTilt.traverse(o=>{if(o.material===shipMaterials.blueSail)o.material=shipMaterials.redSail});
 const enemyGuns=playerGuns.map(g=>{const mount=enemyTilt.children[tilt.children.indexOf(g.mount)];return{side:g.side,z:g.z,mount,barrel:mount.children[g.mount.children.indexOf(g.barrel)]}});
 function pennant(root,color){const flag=new THREE.Mesh(new THREE.PlaneGeometry(3,1.5),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));flag.position.set(1.5,MD+29,MAIN_Z);root.add(flag)}
 pennant(tilt,'#6ebee9');pennant(enemyTilt,'#ca4c40');
@@ -409,9 +426,10 @@ const SINK_DURATION=14;
 const INTRO_DURATION=2.5;
 let introElapsed=0;
 function introState(){return{active:introElapsed<INTRO_DURATION}}
-function finishIntro(){introElapsed=INTRO_DURATION;viewDistance=220;$('spyglass').style.opacity=0;foamAge.fill(1);updateShips(0);$('shotLog').textContent='砲戦開始。引きつけるほど弾がまとまる。';updateHUD()}
+function finishIntro(){if(paused)return;introElapsed=INTRO_DURATION;viewDistance=220;$('spyglass').style.opacity=0;foamAge.fill(1);updateShips(0);$('shotLog').textContent='砲戦開始。引きつけるほど弾がまとまる。';updateHUD()}
 
 function resetDuel(){
+ const wasPaused=paused;paused=false;if(wasPaused)startAudio();
  audio.reset();introElapsed=0;
  for(const x of shots){scene.remove(x.mesh,x.trail);x.trail.geometry.dispose()}for(const x of effects){scene.remove(x.mesh);x.mesh.material.dispose()}
  shots.length=effects.length=pending.length=0;foamAge.fill(1);duelTime=0;finished=false;firstHit=null;enemyWait=10;
@@ -500,7 +518,7 @@ function aimGuns(s,target,dt){
  }
 }
 function salvo(index){
- if(introState().active||finished||firstHit)return;
+ if(paused||introState().active||finished||firstHit)return;
  const s=ships[index],f=firingSolution(s,ships[1-index]),key=f.side===1?'starboard':'port';
  if(!f.available){if(!index)toast('敵船が真横に来るまで待つ');return}
  if(s[key]>0){if(!index)toast('この舷は装填中');return}
@@ -614,6 +632,8 @@ function updateCombat(dt){
  if(!finished&&!firstHit){enemyWait-=dt;const f=firingSolution(ships[1],ships[0]);if(enemyWait<=0&&f.available&&ships[1][f.side===1?'starboard':'port']<=0){salvo(1);enemyWait=5+Math.random()*4}}
 }
 function updateHUD(){
+ $('pause').textContent=paused?'再開':'ポーズ';$('pause').ariaPressed=String(paused);$('introSkip').disabled=paused;
+ if(paused){$('status').textContent='ポーズ中';$('fire').disabled=true;$('fire').textContent='停止中';return}
  const s=ships[0],f=firingSolution(s,ships[1]),key=f.side===1?'starboard':'port';
  $('sog').textContent=(Math.hypot(s.vx,s.vz)/KT).toFixed(1);$('range').textContent=Math.round(f.range)+' m';$('heel').textContent=(s.tilt.rotation.z/D2R).toFixed(1)+'°';
  for(const [id,key]of[['port','port'],['starboard','starboard']])$(id).textContent=s[key]>0?'装填 '+Math.ceil(s[key])+'秒':'装填済';
@@ -625,8 +645,24 @@ function updateHUD(){
  $('fire').disabled=finished||!!firstHit||!f.available||s[key]>0;
  $('fire').textContent=finished?'決闘終了':firstHit?'沈没を見届けています':!f.available?'SPACE · 敵船の接近を待つ':s[key]>0?'装填中 · '+Math.ceil(s[key])+'秒':'SPACE · '+(f.side===1?'右舷':'左舷')+'2門を撃つ';
 }
-function fire(){startAudio();salvo(0);updateHUD()}
-addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT'){e.preventDefault();if(!e.repeat)fire()}});
+function fire(){if(paused)return;startAudio();salvo(0);updateHUD()}
+function togglePause(){
+ paused=!paused;last=performance.now();
+ if(paused){if(audio.ctx)audio.ctx.suspend().catch(()=>{});$('audioState').textContent='ポーズ中'}else startAudio();
+ updateHUD();
+}
+$('pause').addEventListener('click',togglePause);
+function isFireKey(e){return e.code==='Space'||e.key===' '||e.key==='Spacebar'}
+function handleGameKeyDown(e){
+ if(isFireKey(e)){
+  // Capture before a focused button can treat Space as its own activation key.
+  e.preventDefault();e.stopPropagation();if(!e.repeat)fire();return;
+ }
+ if(e.code==='KeyP'&&e.target.tagName!=='INPUT'){e.preventDefault();if(!e.repeat)togglePause()}
+}
+function handleGameKeyUp(e){if(isFireKey(e)){e.preventDefault();e.stopPropagation()}}
+addEventListener('keydown',handleGameKeyDown,{capture:true});
+addEventListener('keyup',handleGameKeyUp,{capture:true});
 $('introSkip').addEventListener('click',finishIntro);$('fire').addEventListener('click',fire);$('restart').addEventListener('click',resetDuel);$('again').addEventListener('click',resetDuel);
 let toastT;function toast(s){$('toast').textContent=s;$('toast').classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('show'),2000)}
 // Orbit about the pair rather than hiding the opponent behind the player's sails.
@@ -640,9 +676,11 @@ function zoomView(factor){
  updateHUD();
 }
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoomView(Math.exp(e.deltaY*.001))},{passive:false});
-function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
+function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;if(thumbnailMode)camera.setViewOffset(innerWidth,innerHeight,-innerWidth*.25,0,innerWidth,innerHeight);camera.updateProjectionMatrix()}addEventListener('resize',resize);resize();
 function frame(now){
- const dt=Math.min(.05,(now-last)/1000);last=now;simT+=dt;duelTime+=dt;
+ const dt=thumbnailMode?0:Math.min(.05,(now-last)/1000);last=now;
+ if(paused){requestAnimationFrame(frame);return}
+ simT+=dt;duelTime+=dt;
  updateShips(dt);
  // Each crew trims the spars to its own apparent wind; the cloth keeps its animated billow.
  for(const f of sqSails)f(1,1.1,.3,simT);mainSail(1,.10,.2,simT);jibs.forEach((j,i)=>j.upd(1,.12,.2,simT+i));
