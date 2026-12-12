@@ -493,9 +493,67 @@ function loft(st,seg=40){
   for(let k=0;k<seg;k++)r?idx.push(base,base+1+k,base+2+k):idx.push(base,base+2+k,base+1+k)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
 }
+/* ---------- 自機の塗装：アルミの地肌、普通の汚れ、上の翼端の赤い帯、関節の警告の縞、機体番号 07、ごく薄い継ぎ目 ---------- */
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');draw(x,w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t}
+// アルミの地肌：明るい銀色に、磨いた筋（along が true なら縦方向）とうっすらしたまだら
+function aluminum(x,w,h,along){
+ x.fillStyle='#d3d6da';x.fillRect(0,0,w,h);
+ for(let i=0;i<w*h/700;i++){const v=Math.random()<.5?255:120,a=Math.random()*.06,l=20+Math.random()*90,t=1+Math.random()*1.5;x.fillStyle=`rgba(${v},${v},${v+6},${a})`;
+  if(along)x.fillRect(Math.random()*w,Math.random()*h,t,l);else x.fillRect(Math.random()*w,Math.random()*h,l,t)}
+ for(let i=0;i<w*h/5000;i++){const v=Math.random()<.5?255:110;x.fillStyle=`rgba(${v},${v},${v},${Math.random()*.05})`;x.beginPath();x.ellipse(Math.random()*w,Math.random()*h,8+Math.random()*40,6+Math.random()*25,Math.random()*3,0,7);x.fill()}
+}
+const SEAM='rgba(70,76,84,.13)';// ごく薄い継ぎ目
+function seamLine(x,x0,y0,x1,y1){x.strokeStyle=SEAM;x.lineWidth=1.4;x.beginPath();x.moveTo(x0,y0);x.lineTo(x1,y1);x.stroke()}
+function grime(x,cx,cy,rx,ry,a){const g=x.createRadialGradient(cx,cy,0,cx,cy,1);g.addColorStop(0,`rgba(38,34,30,${a})`);g.addColorStop(1,'rgba(38,34,30,0)');x.save();x.translate(cx,cy);x.scale(rx,ry);x.translate(-cx,-cy);x.fillStyle=g;x.beginPath();x.arc(cx,cy,1,0,7);x.fill();x.restore()}
+// 胴体：u は胴を一周（0 が右側面、.25 が背中、.5 が左側面、.75 が腹）、v は機首(z=-3)→尾部(z=4)
+const FZ0=-3,FZL=7;
+const fuselageTex=canvasTex(1024,1024,(x,W,H)=>{
+ aluminum(x,W,H,true);
+ const Y=z=>(1-(z-FZ0)/FZL)*H,X=u=>u*W;
+ for(const z of[-2.2,-.9,.4,1.6,2.8])seamLine(x,0,Y(z),W,Y(z));
+ for(const u of[.125,.375,.625,.875])seamLine(x,X(u),Y(-2.6),X(u),Y(3.6));
+ // ほおの空気取り入れ口の後ろへ流れる汚れの筋
+ for(const u0 of[.92,.58])for(let k=0;k<7;k++){const u=u0+(Math.random()-.5)*.05,g=x.createLinearGradient(0,Y(-.2),0,Y(2.2));g.addColorStop(0,'rgba(45,40,34,.22)');g.addColorStop(1,'rgba(45,40,34,0)');x.fillStyle=g;x.fillRect(X(u),Y(2.2),2+Math.random()*6,Y(-.2)-Y(2.2))}
+ // 尾部の排気のすす（腹側ほど濃い）
+ {const g=x.createLinearGradient(0,Y(2.4),0,Y(3.95));g.addColorStop(0,'rgba(30,26,22,0)');g.addColorStop(1,'rgba(30,26,22,.5)');x.fillStyle=g;x.fillRect(0,Y(3.95),W,Y(2.4)-Y(3.95))}
+ grime(x,X(.75),Y(3.6),W*.16,H*.06,.55);
+ // 機首の首輪まわりのくすみ
+ {const g=x.createLinearGradient(0,Y(-3),0,Y(-2.5));g.addColorStop(0,'rgba(50,48,46,.3)');g.addColorStop(1,'rgba(50,48,46,0)');x.fillStyle=g;x.fillRect(0,Y(-2.5),W,Y(-3)-Y(-2.5))}
+ // 機体番号 07：右側面（u=0、継ぎ目をまたぐので両端に）と左側面（u=.5）。胴の外から読める向きに回す
+ const num=(cx,rot)=>{x.save();x.translate(cx,Y(2.35));x.rotate(rot);x.scale(.86,1);x.font='700 104px "Helvetica Neue",Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.lineWidth=6;x.strokeStyle='rgba(235,237,240,.9)';x.strokeText('07',0,0);x.fillStyle='#262a30';x.fillText('07',0,0);x.restore()};
+ num(0,Math.PI/2);num(W,Math.PI/2);num(X(.5),-Math.PI/2);
+});
+// 上の翼：u は付け根→翼端、v は前縁→後縁。翼端の手前に赤い帯
+const upperWingTex=canvasTex(512,256,(x,W,H)=>{
+ aluminum(x,W,H,false);
+ const X=u=>u*W,Y=v=>(1-v)*H;
+ for(const v of[.33,.68])seamLine(x,0,Y(v),W,Y(v));
+ for(const u of[.25,.5,.72])seamLine(x,X(u),0,X(u),H);
+ x.strokeStyle='rgba(60,64,70,.22)';x.lineWidth=1.6;x.beginPath();x.moveTo(X(.12),Y(.8));x.lineTo(X(.74),Y(.8));x.stroke();// フラップの切れ目
+ x.fillStyle='#b8241c';x.fillRect(X(.83),0,X(.075),H);
+ x.fillStyle='rgba(255,255,255,.08)';x.fillRect(X(.83),0,X(.075),H*.5);
+ grime(x,X(.05),Y(.85),W*.08,H*.35,.18);
+});
+// 下の翼：付け根に黄色と黒の警告の縞、関節まわりの油じみ
+const lowerWingTex=canvasTex(512,256,(x,W,H)=>{
+ aluminum(x,W,H,false);
+ const X=u=>u*W,Y=v=>(1-v)*H;
+ for(const v of[.4,.72])seamLine(x,0,Y(v),W,Y(v));
+ for(const u of[.3,.6])seamLine(x,X(u),0,X(u),H);
+ x.save();x.beginPath();x.rect(0,0,X(.09),H);x.clip();x.fillStyle='#e8b923';x.fillRect(0,0,X(.09),H);x.fillStyle='#1d1d1d';
+ for(let k=-8;k<20;k++){x.beginPath();x.moveTo(k*22,0);x.lineTo(k*22+11,0);x.lineTo(k*22+11-40,H);x.lineTo(k*22-40,H);x.closePath();x.fill()}x.restore();
+ for(let k=0;k<9;k++)grime(x,X(.1+Math.random()*.12),Y(Math.random()),W*(.02+Math.random()*.05),H*(.05+Math.random()*.15),.3);
+});
+// 関節の軸と輪：斜めの警告の縞
+const hazardTex=canvasTex(128,128,(x,W,H)=>{x.fillStyle='#e8b923';x.fillRect(0,0,W,H);x.fillStyle='#1d1d1d';for(let k=-4;k<8;k++){x.beginPath();x.moveTo(k*32,0);x.lineTo(k*32+16,0);x.lineTo(k*32+16-W,H);x.lineTo(k*32-W,H);x.closePath();x.fill()}});
+hazardTex.wrapS=hazardTex.wrapT=THREE.RepeatWrapping;hazardTex.repeat.set(2,1);
 function fighter(){
  const g=new THREE.Group();
- const metal=new THREE.MeshStandardMaterial({color:'#b9bdc2',map:METAL_TEX,roughness:.48,metalness:.5,side:THREE.DoubleSide});
+ const alu=(map)=>new THREE.MeshStandardMaterial({color:'#ffffff',map,roughness:.42,metalness:.35,side:THREE.DoubleSide});
+ const metal=alu(METAL_TEX);metal.color.set('#dfe2e6');
+ const hullMat=alu(fuselageTex),upperMat=alu(upperWingTex),lowerMat=alu(lowerWingTex);
+ const hazard=new THREE.MeshStandardMaterial({map:hazardTex,roughness:.5,metalness:.3});
  const dark=new THREE.MeshStandardMaterial({color:'#2b2e33',roughness:.55,metalness:.6});
  const joint=new THREE.MeshStandardMaterial({color:'#55595f',roughness:.38,metalness:.75});
  // 胴体：丸い機首の首輪 → 太い胴 → 上の翼が乗る幅広の肩 → 細くすぼまる尾部
@@ -511,7 +569,9 @@ function fighter(){
   [ 3.3, .64, .52, .5,  2.8, .08,-.05],
   [ 3.85,.58, .45, .45, 2.8, .05,-.08],
   [ 3.9, .24, .18, .18, 2.8, 0,  -.08],
- ]),metal);g.add(body);
+ ]),hullMat);g.add(body);
+ // 胴体の塗装の座標：u は一周、v は機首→尾部
+ {const uv=body.geometry.attributes.uv,P=body.geometry.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/3,(P.getZ(i)-FZ0)/FZL)}
  // 背中：二つ並んだ小さな筒のハッチと、後ろへ流れる背骨
  const spine=new THREE.Mesh(new THREE.BoxGeometry(.28,.09,2.4),metal);spine.position.set(0,.97,.9);g.add(spine);
  for(const s of[-1,1]){const h=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.5,8),dark);h.rotation.x=Math.PI/2;h.position.set(s*.09,1.05,.1);g.add(h)}
@@ -527,7 +587,9 @@ function fighter(){
  const gun=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.55,8),dark);gun.rotation.x=Math.PI/2;gun.position.set(0,-.78,-3.4);g.add(gun);
  // 翼：後ろへ流れた台形を薄く押し出す（右側を作って左は鏡写し）
  const wingGeo=(pts,th)=>{const sh=new THREE.Shape();pts.forEach(([x,z],i)=>i?sh.lineTo(x,z):sh.moveTo(x,z));const ge=new THREE.ExtrudeGeometry(sh,{depth:th,bevelEnabled:true,bevelThickness:.04,bevelSize:.05,bevelSegments:2});ge.rotateX(Math.PI/2);ge.translate(0,th/2,0);
-  const uv=ge.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*.3,uv.getY(i)*.3);return ge};
+  // 塗装の座標：u は付け根→翼端、v は前縁→後縁
+  const xs=pts.map(p=>p[0]),zs=pts.map(p=>p[1]),mx=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs);
+  const uv=ge.attributes.uv,P=ge.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,clamp(P.getX(i)/mx,0,1),clamp((P.getZ(i)-z0)/(z1-z0),0,1));return ge};
  // 上の翼：付け根が長く（肩に溶け込む）、先は細い
  const upper=wingGeo([[0,-1.1],[1.4,-.5],[5.3,.55],[5.45,.7],[5.35,1.1],[0,1.7]],.13);
  // 下の翼：付け根の弦が長く、後ろへ強く流れる
@@ -535,7 +597,7 @@ function fighter(){
  const lowerPivots=[];
  for(const s of[-1,1]){
   const side=new THREE.Group();side.scale.x=s;g.add(side);
-  const uw=new THREE.Mesh(upper,metal);uw.position.set(.95,.55,-.1);uw.rotation.z=.03;side.add(uw);
+  const uw=new THREE.Mesh(upper,upperMat);uw.position.set(.95,.55,-.1);uw.rotation.z=.03;side.add(uw);
   // ほお：丸いハッチと、その下の空気取り入れ口
   const disc=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.12,20),joint);disc.rotation.z=Math.PI/2;disc.position.set(.84,.08,-2.15);side.add(disc);
   const discIn=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.14,16),metal);discIn.rotation.z=Math.PI/2;discIn.position.set(.87,.08,-2.15);side.add(discIn);
@@ -543,9 +605,9 @@ function fighter(){
   const mouth=new THREE.Mesh(new THREE.BoxGeometry(.32,.38,.06),dark);mouth.position.set(.82,-.45,-2.16);side.add(mouth);
   // 下の翼：太い関節の軸と、斜めの油圧シリンダー2本で吊る
   const piv=new THREE.Group();piv.position.set(.75,-.55,.45);piv.rotation.z=-.55;side.add(piv);lowerPivots.push(piv);
-  const lw=new THREE.Mesh(lower,metal);lw.position.set(.35,0,0);piv.add(lw);
-  const axle=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,2.3,12),joint);axle.rotation.x=Math.PI/2;axle.position.set(0,0,1.1);piv.add(axle);
-  for(const z of[.2,1.9]){const hub=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.32,14),joint);hub.rotation.x=Math.PI/2;hub.position.set(0,0,z);piv.add(hub)}
+  const lw=new THREE.Mesh(lower,lowerMat);lw.position.set(.35,0,0);piv.add(lw);
+  const axle=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,2.3,12),hazard);axle.rotation.x=Math.PI/2;axle.position.set(0,0,1.1);piv.add(axle);
+  for(const z of[.2,1.9]){const hub=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.32,14),hazard);hub.rotation.x=Math.PI/2;hub.position.set(0,0,z);piv.add(hub)}
   for(const z of[.55,1.5]){
    // 胴体の横（翼から見て内側・上）から翼の上面へ斜めに渡す
    const cyl=new THREE.Mesh(new THREE.CylinderGeometry(.1,.1,.95,8),dark);cyl.position.set(.62,.26,z);cyl.rotation.z=-1.96;piv.add(cyl);
@@ -557,7 +619,7 @@ function fighter(){
   const lamp=new THREE.Mesh(new THREE.SphereGeometry(.08,8,6),lampMat);lamp.position.set(6.4,.55,.8);side.add(lamp);
   const lamp2=lamp.clone();lamp2.position.set(5,0,2.02);piv.add(lamp2);
   // 双発エンジンの排気口
-  const noz=new THREE.Mesh(new THREE.CylinderGeometry(.3,.27,.7,16,1,true),joint);noz.rotation.x=Math.PI/2;noz.position.set(.3,-.12,4.1);side.add(noz);
+  const noz=new THREE.Mesh(new THREE.CylinderGeometry(.3,.27,.7,16,1,true),dark);noz.rotation.x=Math.PI/2;noz.position.set(.3,-.12,4.1);side.add(noz);
   const lip=new THREE.Mesh(new THREE.TorusGeometry(.3,.04,6,18),dark);lip.position.set(.3,-.12,4.45);side.add(lip);
   const inner=new THREE.Mesh(new THREE.CircleGeometry(.26,16),new THREE.MeshBasicMaterial({color:'#1a1410'}));inner.position.set(.3,-.12,3.95);inner.rotation.y=Math.PI;side.add(inner);
  }
