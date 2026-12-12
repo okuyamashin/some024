@@ -629,19 +629,74 @@ function fighter(){
  return g;
 }
 /* ---------- ボス：翼とエンジンの付いた空飛ぶ戦艦（長さ約64m、翼の幅約84m）。船首が +z ---------- */
-function rustTex(){// 錆びと汚れの浮いた鋼板（継ぎ目はなし）
- const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
- x.fillStyle='#8a8780';x.fillRect(0,0,256,256);
- for(let i=0;i<420;i++){const r=Math.random();x.fillStyle=r<.45?`rgba(120,70,40,${Math.random()*.18})`:r<.75?`rgba(30,28,26,${Math.random()*.12})`:`rgba(220,215,205,${Math.random()*.08})`;
-  x.beginPath();x.ellipse(Math.random()*256,Math.random()*256,Math.random()*18+2,Math.random()*9+2,Math.random()*3,0,7);x.fill()}
- for(let i=0;i<60;i++){x.fillStyle=`rgba(110,60,35,${Math.random()*.25})`;const px=Math.random()*256;x.fillRect(px,Math.random()*256,Math.random()*2+1,Math.random()*30+8)}// 錆びの垂れ
- const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
-const RUST_TEX=rustTex();
+/* ---------- ボスの塗装：茶灰色の鋼板、はっきりした継ぎ目、普通の汚れとさび、赤い腹、艦番号 13、濃い灰色の甲板 ---------- */
+function bossCanvas(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');draw(x,w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=renderer.capabilities.getMaxAnisotropy();if(rep)t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+// 鋼板の地肌：茶灰色に、さびのしみとうっすらしたまだら
+function steelBase(x,w,h,col){
+ x.fillStyle=col||'#8e8981';x.fillRect(0,0,w,h);
+ const n=w*h/160;
+ for(let i=0;i<n;i++){const r=Math.random();x.fillStyle=r<.4?`rgba(120,70,40,${Math.random()*.14})`:r<.75?`rgba(30,28,26,${Math.random()*.1})`:`rgba(220,215,205,${Math.random()*.07})`;
+  x.beginPath();x.ellipse(Math.random()*w,Math.random()*h,Math.random()*16+2,Math.random()*8+2,Math.random()*3,0,7);x.fill()}
+}
+// 鋼板の継ぎ目：rows は横の線の位置、cols は縦の線（段ごとに半分ずらす）。貼り替えた板は色を少し変え、継ぎ目の下にさびの垂れ
+function plates(x,w,h,ph,pw,rust){
+ for(let y=0,r=0;y<h;y+=ph,r++){const off=(r%2)*pw/2;
+  for(let X=-off;X<w;X+=pw){
+   if(Math.random()<.16){x.fillStyle=Math.random()<.5?'rgba(255,250,240,.07)':'rgba(40,30,22,.1)';x.fillRect(X+1,y+1,pw-2,ph-2)}
+   x.fillStyle='rgba(34,30,27,.55)';x.fillRect(X,y,2,ph);
+   x.fillStyle='rgba(230,225,215,.12)';x.fillRect(X+2,y,1,ph);
+   if(rust)for(let k=0;k<2;k++)if(Math.random()<.35){const sx=X+Math.random()*pw,g=x.createLinearGradient(0,y,0,y+ph*.9);g.addColorStop(0,'rgba(115,58,30,.4)');g.addColorStop(1,'rgba(115,58,30,0)');x.fillStyle=g;x.fillRect(sx,y,1.5+Math.random()*3,ph*.9)}
+  }
+  x.fillStyle='rgba(34,30,27,.55)';x.fillRect(0,y,w,2);x.fillStyle='rgba(230,225,215,.12)';x.fillRect(0,y+2,w,1);
+ }
+}
+// 繰り返して使う鋼板（翼、砲塔、艦橋、尾翼など）
+const BOSS_PLATE=bossCanvas(512,512,(x,w,h)=>{steelBase(x,w,h);plates(x,w,h,128,256,true)},true);
+// 船体：u は胴を一周（loft の角度。船体は π/8 回してあるので、その分ずらして描く）、v は船尾(z=-31)→船首(z=32)
+const HZ0=-31,HZL=63;
+const bossHullTex=bossCanvas(1024,2048,(x,W,H)=>{
+ steelBase(x,W,H);
+ const Y=z=>(1-(z-HZ0)/HZL)*H,U=th=>(((th-Math.PI/8)/(Math.PI*2))%1+1)%1*W;// th：船体の外から見た角度（0 が右、π/2 が上）
+ // 腹の赤（喫水線より下）：角度 -π+.25 〜 -.25
+ const a0=U(-Math.PI+.25),a1=U(-.25);
+ const red=(xa,xb)=>{x.fillStyle='#7a3424';x.fillRect(xa,0,xb-xa,H);for(let i=0;i<(xb-xa)*H/300;i++){x.fillStyle=Math.random()<.5?`rgba(40,18,10,${Math.random()*.15})`:`rgba(190,110,80,${Math.random()*.08})`;x.beginPath();x.ellipse(xa+Math.random()*(xb-xa),Math.random()*H,Math.random()*14+2,Math.random()*7+2,Math.random()*3,0,7);x.fill()}};
+ if(a0<a1)red(a0,a1);else{red(a0,W);red(0,a1)}
+ // 喫水線の黒い帯
+ for(const a of[a0,a1]){x.fillStyle='#24211e';x.fillRect(a-7,0,14,H)}
+ plates(x,W,H,H/26,W/14,true);// 板は z 方向に約 2.4m、周方向に約 3m
+ // 煙突の後ろ：背中にすす（煙突は z=-5 と -9、煙は後ろへ流れる）
+ {const cx=U(Math.PI/2),g=x.createLinearGradient(0,Y(-4),0,Y(-31));g.addColorStop(0,'rgba(28,25,22,.45)');g.addColorStop(1,'rgba(28,25,22,0)');x.fillStyle=g;x.fillRect(cx-W*.14,Y(-4),W*.28,Y(-31)-Y(-4))}
+ // 船尾の焼けとすす
+ {const g=x.createLinearGradient(0,Y(-25),0,Y(-31));g.addColorStop(0,'rgba(28,25,22,0)');g.addColorStop(1,'rgba(28,25,22,.4)');x.fillStyle=g;x.fillRect(0,Y(-25),W,Y(-31)-Y(-25))}
+ // 艦番号 13：船首の左右、喫水線の上。外から読める向きに回す
+ const num=(cx,rot)=>{x.save();x.translate(cx,Y(22));x.rotate(rot);x.font='700 150px "Helvetica Neue",Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.lineWidth=8;x.strokeStyle='rgba(30,28,26,.85)';x.strokeText('13',0,0);x.fillStyle='rgba(236,232,222,.92)';x.fillText('13',0,0);x.restore()};
+ num(U(.12),Math.PI/2);num(U(Math.PI-.12),-Math.PI/2);
+});
+// 甲板：濃い灰色の板張り（z 方向に長い板、つなぎ目は段違い）
+const bossDeckTex=bossCanvas(256,1024,(x,W,H)=>{
+ x.fillStyle='#4b4a47';x.fillRect(0,0,W,H);
+ const pw=W/32;
+ for(let i=0;i<32;i++){x.fillStyle=`rgba(${Math.random()<.5?255:0},${Math.random()<.5?250:0},240,${Math.random()*.06})`;x.fillRect(i*pw,0,pw,H);
+  x.fillStyle='rgba(18,17,16,.6)';x.fillRect(i*pw,0,1,H);
+  for(let y=Math.random()*120;y<H;y+=90+Math.random()*60)x.fillRect(i*pw,y,pw,1)}
+ for(let i=0;i<40;i++){x.fillStyle=`rgba(20,18,16,${Math.random()*.15})`;x.beginPath();x.ellipse(Math.random()*W,Math.random()*H,Math.random()*30+5,Math.random()*60+10,0,0,7);x.fill()}
+});
+// エンジンのナセル：鋼板に、後ろ（噴射口側）の焼け
+const NZ0=-9,NZL=19;
+const bossNacTex=bossCanvas(512,512,(x,W,H)=>{
+ steelBase(x,W,H);plates(x,W,H,H/5,W/6,true);
+ const g=x.createLinearGradient(0,H*.55,0,H);g.addColorStop(0,'rgba(26,22,18,0)');g.addColorStop(.7,'rgba(40,26,16,.5)');g.addColorStop(1,'rgba(20,16,12,.8)');x.fillStyle=g;x.fillRect(0,H*.55,W,H*.45);
+});
+// loft で作った形の塗装座標を、u は一周、v は z の範囲にそろえる（両端のふたはそのまま）
+function loftUV(geo,nst,seg,z0,zl){const uv=geo.attributes.uv,P=geo.attributes.position,n=nst*(seg+1);
+ for(let i=0;i<uv.count;i++){if(i<n)uv.setXY(i,(i%(seg+1))/seg,(P.getZ(i)-z0)/zl);else uv.setXY(i,.19,(P.getZ(i)-z0)/zl)}uv.needsUpdate=true;return geo}
 function bossModel(){
  const g=new THREE.Group();
- const hullTex=RUST_TEX.clone();hullTex.needsUpdate=true;hullTex.repeat.set(2,3);
- const hullMat=new THREE.MeshStandardMaterial({color:'#a39f96',map:hullTex,roughness:.75,metalness:.2,emissive:'#000',side:THREE.DoubleSide,flatShading:true});
- const steel=new THREE.MeshStandardMaterial({color:'#b3aea5',map:RUST_TEX,roughness:.7,metalness:.2,side:THREE.DoubleSide});
+ const hullMat=new THREE.MeshStandardMaterial({color:'#d2cec6',map:bossHullTex,roughness:.75,metalness:.2,emissive:'#000',side:THREE.DoubleSide,flatShading:true});
+ const steel=new THREE.MeshStandardMaterial({color:'#d2cec6',map:BOSS_PLATE,roughness:.7,metalness:.2,side:THREE.DoubleSide});
+ const deckMat=new THREE.MeshStandardMaterial({color:'#ffffff',map:bossDeckTex,roughness:.85,metalness:.05});
+ const nacMat=new THREE.MeshStandardMaterial({color:'#d2cec6',map:bossNacTex,roughness:.65,metalness:.25,side:THREE.DoubleSide});
  const dark=new THREE.MeshStandardMaterial({color:'#2e2c2a',roughness:.7,metalness:.5});
  const copper=new THREE.MeshStandardMaterial({color:'#a0603a',roughness:.45,metalness:.7});
  const B=(w,h,d,x,y,z,m=steel,p=g)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);p.add(o);return o};
@@ -659,7 +714,7 @@ function bossModel(){
   [ 31.5,4.6, 3.6, 3.8, 2],
   [ 32, 2.4, 2.0, 2.0, 2],
  ],8);
- hullGeo.rotateZ(Math.PI/8);
+ loftUV(hullGeo,8,8,HZ0,HZL);hullGeo.rotateZ(Math.PI/8);
  const hull=new THREE.Mesh(hullGeo,hullMat);hull.scale.set(1.08,1,1);g.add(hull);
  // 船首の顔：通気口と、あごの小さな砲
  for(const s of[-1,1]){B(.3,3.2,1.8,s*5.5,-.6,29,dark);const gun=alongZ(C(.22,.22,3,s*2.2,-4.6,31.5,dark));}
@@ -672,8 +727,8 @@ function bossModel(){
   const pod=alongZ(C(1.6,1.6,16,s*3.4,-6.4,2,steel));const nose=new THREE.Mesh(new THREE.SphereGeometry(1.6,12,8),steel);nose.position.set(s*3.4,-6.4,10);g.add(nose);
  }
  // 甲板と、その上の装甲された箱（斜めに落とした側面）
- B(13,.8,50,0,5.3,-1,steel);
- {const cg=loft([[-16,4.2,1.1,1.1,2,0,0],[-15,5.2,1.6,1.6,2,0,0],[19,5.2,1.6,1.6,2,0,0],[20.5,4,1.1,1.1,2,0,0]],8);cg.rotateZ(Math.PI/8);const cit=new THREE.Mesh(cg,hullMat);cit.position.y=6.3;g.add(cit)}
+ B(13,.8,50,0,5.3,-1,deckMat);
+ {const cg=loft([[-16,4.2,1.1,1.1,2,0,0],[-15,5.2,1.6,1.6,2,0,0],[19,5.2,1.6,1.6,2,0,0],[20.5,4,1.1,1.1,2,0,0]],8);loftUV(cg,4,8,HZ0,HZL);cg.rotateZ(Math.PI/8);const cit=new THREE.Mesh(cg,hullMat);cit.position.y=6.3;g.add(cit)}
  // 艦橋：塔のように積み上がる
  const bx=0,bz=5;
  B(9,3.2,11,bx,7.3,bz);B(7,2.8,8,bx,10.3,bz);B(5.4,2.6,6,bx,13,bz+.4);B(4.4,2,4.4,bx,15.3,bz+.6);
@@ -712,7 +767,7 @@ function bossModel(){
   B(20,.12,.12,18.5,3.6,1,dark,side);// 手すり
   // エンジンのナセル：前に縦格子のグリル、後ろに光る噴射口
   for(const x of[14,25]){
-   const nac=new THREE.Mesh(loft([[-9,1.4,1.3,1.3,3],[-8,1.7,1.7,1.7,3.4],[7,1.8,1.8,1.9,3.6],[9.5,1.7,1.7,1.8,3.6],[10,1.5,1.5,1.6,3.6]],20),steel);
+   const nac=new THREE.Mesh(loft([[-9,1.4,1.3,1.3,3],[-8,1.7,1.7,1.7,3.4],[7,1.8,1.8,1.9,3.6],[9.5,1.7,1.7,1.8,3.6],[10,1.5,1.5,1.6,3.6]],20),nacMat);loftUV(nac.geometry,5,20,NZ0,NZL);
    nac.position.set(x,1.9,2);side.add(nac);
    B(2.4,2.8,.3,x,1.9,12.05,dark,side);
    for(let k=0;k<6;k++)B(2.3,.12,.18,x,.8+k*.44,12.25,steel,side);// グリルの格子
