@@ -950,11 +950,11 @@ function updateDemo(dt){
  let target=null,best=1e9;
  for(const e of enemies){const [lx,,la]=local(e.pos);if(la>25&&la<620){const d=la+Math.abs(lx)*2;if(d<best){best=d;target=e}}}
  if(target&&player.fire<=0){
-  player.fire=.075;
+  player.fire=.075;player.shot=(player.shot||0)+1;const tracer=player.shot%3===0;// 3回に1回は光る曳光弾
   const flight=player.pos.distanceTo(target.pos)/520;
   const aim=tmpA.copy(target.pos).addScaledVector(target.T,-target.v*flight).sub(player.pos).normalize();
   for(const side of[-1,1]){const o=player.pos.clone().addScaledVector(player.R,side*1.3).addScaledVector(player.U,-.4);
-   bullets.push({x:o.x,y:o.y,z:o.z,vx:aim.x*520+player.T.x*opt.speed,vy:aim.y*520+player.T.y*opt.speed,vz:aim.z*520+player.T.z*opt.speed,age:0});
+   bullets.push({x:o.x,y:o.y,z:o.z,vx:aim.x*520+player.T.x*opt.speed,vy:aim.y*520+player.T.y*opt.speed,vz:aim.z*520+player.T.z*opt.speed,age:0,tracer});
    add({kind:'flash',x:o.x+player.T.x,y:o.y+player.T.y,z:o.z+player.T.z,life:.05,size:1.6,pal:'fire'})}
  }
  for(let i=bullets.length-1;i>=0;i--){
@@ -1075,7 +1075,15 @@ function build(){
  for(const e of enemies){if(e.kind!=='boss')continue;const O=e.obj;for(const q of O.userData.engines){const b=O.localToWorld(tmpV.copy(q)),f=.85+Math.random()*.25;pushGlow(b.x,b.y,b.z,3.4*f,0,1,.55,.25,.55,0);pushGlow(b.x,b.y,b.z,1.3,0,1,.9,.7,.8,0)}}
  for(const b of bossShots)pushStreak(b.x,b.y,b.z,b.x-b.vx*.03,b.y-b.vy*.03,b.z-b.vz*.03,.55,1,.55,.3,1);
  // 曳光弾
- for(const b of bullets)pushStreak(b.x,b.y,b.z,b.x-b.vx*.012,b.y-b.vy*.012,b.z-b.vz*.012,.22,1,.85,.5,1);
+ for(const b of bullets){
+  if(b.tracer){// 曳光弾：太く長い赤橙の光の筋と、先端の光
+   const rv=b.vx-player.T.x*opt.speed,rvy=b.vy-player.T.y*opt.speed,rvz=b.vz-player.T.z*opt.speed;// 自機から見た流れの向きで尾を引く
+   // 後ろから見ると筋は縮んで見えるので、尾を長く（最大 約70m、撃った所より後ろへは伸ばさない）して、先へ行くほど薄くする
+   const L=Math.min(.14,b.age);let x0=b.x,y0=b.y,z0=b.z;
+   for(const [f,w,a] of[[.25,.9,1],[.55,.6,.6],[1,.4,.28]]){const x1=b.x-rv*L*f,y1=b.y-rvy*L*f,z1=b.z-rvz*L*f;pushStreak(x0,y0,z0,x1,y1,z1,w,1,.42,.12,a);x0=x1;y0=y1;z0=z1}
+   pushStreak(b.x,b.y,b.z,b.x-rv*L*.3,b.y-rvy*L*.3,b.z-rvz*L*.3,.3,1,.92,.65,1);
+   pushGlow(b.x,b.y,b.z,2.4,0,1,.45,.15,.95,0);pushGlow(b.x,b.y,b.z,.9,0,1,.9,.7,1,0);
+  }else pushStreak(b.x,b.y,b.z,b.x-b.vx*.012,b.y-b.vy*.012,b.z-b.vz*.012,.22,1,.85,.5,1)}
  // 煙は奥から手前の順に描く
  smokes.sort((a,b)=>b.d-a.d);
  for(const s of smokes){
