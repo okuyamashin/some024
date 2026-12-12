@@ -9,6 +9,7 @@
 | Salt & Gunpowder | 2本マストの帆船（ブリガンティン）どうしの砲撃決闘 | [brigantine.html](https://okuyamashin.github.io/some024/brigantine.html)（トップから自動で移動） |
 | ヨット | 小型ヨットで3つのブイを周回する帆走シミュレーター | [yacht.html](https://okuyamashin.github.io/some024/yacht.html) |
 | 弁才船 | 江戸時代の木造和船を横帆と櫓で走らせるシミュレーター | [bezaisen.html](https://okuyamashin.github.io/some024/bezaisen.html) |
+| 2D 爆発ラボ | シューティングゲーム風の爆発・煙を層ごとに観察するデモ | [explosion2d.html](https://okuyamashin.github.io/some024/explosion2d.html) |
 
 ブラウザの言語設定が日本語なら日本語で、それ以外なら英語で表示されます。URL の末尾に `?lang=en` か `?lang=ja` を付けると、言語を指定して開けます。
 
@@ -83,6 +84,16 @@
 
 ---
 
+## 2D 爆発ラボ（explosion2d.html）
+
+縦スクロールのシューティングゲーム風に、自機が敵機を撃ち落とすと爆発します。画面をクリック（タップ）すると、その場所でも爆発します。three.js は使わず、Canvas 2D だけで描いています。
+
+- **爆発の層**：閃光・衝撃波の輪・火球・火花・破片・煙・残り火に分けてあり、パネルで層ごとに消して見比べられます。
+- **種類**：小型機（小さく一発）、大型機（遅れて周りで二次爆発）、ボス連鎖（機体のあちこちで連鎖したあと大爆発）。約26秒ごとにボスが出ます。
+- **色**：炎・プラズマ・毒ガスの3種類。粒子は「白く熱い → 冷えて暗くなる」色の並びをたどります。
+- **観察用**：スロー再生（S キー、0.2倍速）、画面の揺れのオン・オフ、火を加算合成で描くかどうかの切り替え。
+- **描き方のこつ**：火は加算合成（重なるほど明るい）、煙は通常の合成で火の下に敷き、背景と一緒に下へ流します。速い火花は速度に比例した長さの線にして、動きのブレを表しています。
+
 ## 仕組み
 
 - **海**：5つの波を重ねたゲルストナー波です。同じ式を GPU（頂点シェーダー）と JavaScript の両方で計算しているので、船の上下動と揺れが描かれた海面と一致します。
@@ -125,6 +136,7 @@ brigantine.html          Salt & Gunpowder（砲撃決闘）本体
 brigantine-audio.js      決闘のサウンド（Web Audio で合成）
 brigantine-materials.js  船体・甲板・帆の質感（テクスチャと帆の紋章）
 lang.js                  表示言語の切り替え（日本語／英語）
+explosion2d.html         2D 爆発ラボ
 yacht.html               ヨット帆走シミュレーター
 bezaisen.html            弁才船帆走シミュレーター
 assets/
