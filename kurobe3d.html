@@ -531,7 +531,7 @@ function fighter(){
  // 上の翼：付け根が長く（肩に溶け込む）、先は細い
  const upper=wingGeo([[0,-1.1],[1.4,-.5],[5.3,.55],[5.45,.7],[5.35,1.1],[0,1.7]],.13);
  // 下の翼：付け根の弦が長く、後ろへ強く流れる
- const lower=wingGeo([[0,-.2],[5,1.8],[5.15,1.95],[5.05,2.5],[0,2.45]],.14);
+ const lower=wingGeo([[0,-.2],[4.5,1.62],[4.64,1.76],[4.55,2.27],[0,2.45]],.14);
  const lowerPivots=[];
  for(const s of[-1,1]){
   const side=new THREE.Group();side.scale.x=s;g.add(side);
@@ -555,7 +555,7 @@ function fighter(){
   // 翼端の航法灯（右が緑、左が赤）
   const lampMat=new THREE.MeshBasicMaterial({color:s>0?'#5dff8a':'#ff4a4a'});
   const lamp=new THREE.Mesh(new THREE.SphereGeometry(.08,8,6),lampMat);lamp.position.set(6.4,.55,.8);side.add(lamp);
-  const lamp2=lamp.clone();lamp2.position.set(5.5,0,2.2);piv.add(lamp2);
+  const lamp2=lamp.clone();lamp2.position.set(5,0,2.02);piv.add(lamp2);
   // 双発エンジンの排気口
   const noz=new THREE.Mesh(new THREE.CylinderGeometry(.3,.27,.7,16,1,true),joint);noz.rotation.x=Math.PI/2;noz.position.set(.3,-.12,4.1);side.add(noz);
   const lip=new THREE.Mesh(new THREE.TorusGeometry(.3,.04,6,18),dark);lip.position.set(.3,-.12,4.45);side.add(lip);
