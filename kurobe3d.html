@@ -472,12 +472,68 @@ addEventListener('keydown',e=>{
 
 /* ---------- 機体 ---------- */
 const mat=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.55,metalness:.35,...o});
+// 自機：上下2組・4枚の翼（後ろから見るとX字）、骨組み入りのガラスの機首、双発エンジン
+// 機首が -z。長さ約7.6m、上の翼の幅約9m。
+function panelTex(){// 灰色の金属板：継ぎ目の線とリベット
+ const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+ x.fillStyle='#9a9fa5';x.fillRect(0,0,256,256);
+ for(let i=0;i<500;i++){const v=Math.random()<.5?255:40;x.fillStyle=`rgba(${v},${v},${v},${Math.random()*.06})`;x.fillRect(Math.random()*256,Math.random()*256,Math.random()*40+4,Math.random()*30+4)}
+ x.strokeStyle='rgba(30,32,36,.55)';x.lineWidth=1.5;
+ for(const [x0,y0,y1] of[[0,0,96],[120,0,96],[60,96,176],[190,96,176],[30,176,256],[150,176,256]]){x.beginPath();x.moveTo(x0,y0);x.lineTo(x0,y1);x.stroke()}
+ x.beginPath();for(const y of[0,96,176])x.moveTo(0,y),x.lineTo(256,y);x.stroke();
+ x.fillStyle='rgba(40,42,46,.5)';for(const y of[5,91,101,171,181,251])for(let i=4;i<256;i+=9){x.beginPath();x.arc(i,y,1,0,7);x.fill()}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+const PANEL=panelTex();
 function fighter(){
  const g=new THREE.Group();
- const body=new THREE.Mesh(new THREE.ConeGeometry(.55,5,8),mat('#c9d2de'));body.rotation.x=-Math.PI/2;g.add(body);
- const wing=new THREE.Mesh(new THREE.BoxGeometry(5.4,.12,1.5),mat('#9aa7b8'));wing.position.set(0,-.05,.9);g.add(wing);
- for(const s of[-1,1]){const fin=new THREE.Mesh(new THREE.BoxGeometry(.1,.9,1),mat('#9aa7b8'));fin.position.set(s*.7,.4,2);fin.rotation.z=s*.3;g.add(fin)}
- const can=new THREE.Mesh(new THREE.SphereGeometry(.38,10,8),mat('#3d6fb8',{metalness:.1,roughness:.2}));can.scale.set(1,.7,2);can.position.set(0,.32,-.4);g.add(can);
+ const metal=new THREE.MeshStandardMaterial({color:'#b4b8bd',map:PANEL,roughness:.5,metalness:.45,side:THREE.DoubleSide});
+ const dark=new THREE.MeshStandardMaterial({color:'#2a2d31',roughness:.6,metalness:.5});
+ const joint=new THREE.MeshStandardMaterial({color:'#4a4e54',roughness:.4,metalness:.7});
+ // 胴体：太い円筒が後ろですぼまる（回転体を作り、y軸を後ろ向きに倒す）
+ const prof=[[0,-3.0],[.7,-2.95],[.92,-2.5],[1.02,-1.2],[1.02,.6],[.95,1.8],[.74,2.9],[.54,3.6],[0,3.62]].map(([r,y])=>new THREE.Vector2(r,y));
+ const bodyGeo=new THREE.LatheGeometry(prof,24);bodyGeo.rotateX(Math.PI/2);// +y → +z（後ろ）
+ const tex=PANEL.clone();tex.needsUpdate=true;tex.repeat.set(3,2);
+ const body=new THREE.Mesh(bodyGeo,metal.clone());body.material.map=tex;body.scale.set(1,.92,1);g.add(body);
+ // 背中のふくらみ（上の翼の付け根をつなぐ）
+ const hump=new THREE.Mesh(new THREE.SphereGeometry(1,20,12),metal);hump.scale.set(.85,.42,2.1);hump.position.set(0,.6,.2);g.add(hump);
+ // 機首：骨組み入りのガラスの丸い温室
+ const glass=new THREE.Mesh(new THREE.SphereGeometry(.86,20,14,0,Math.PI*2,0,Math.PI/2),new THREE.MeshStandardMaterial({color:'#6f8794',roughness:.05,metalness:.6,transparent:true,opacity:.6}));
+ glass.rotation.x=-Math.PI/2;glass.position.z=-2.95;glass.scale.set(1,1.15,.92);g.add(glass);
+ const frame=new THREE.Mesh(new THREE.SphereGeometry(.88,8,5,0,Math.PI*2,0,Math.PI/2),new THREE.MeshBasicMaterial({color:'#2c2f33',wireframe:true}));
+ frame.rotation.x=-Math.PI/2;frame.position.z=-2.95;frame.scale.set(1,1.15,.92);g.add(frame);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.88,.08,6,24),joint);ring.position.z=-2.95;g.add(ring);
+ // あごの砲塔と、ほおの空気取り入れ口
+ const chin=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),joint);chin.position.set(0,-.8,-3.2);g.add(chin);
+ const gun=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.5,6),dark);gun.rotation.x=Math.PI/2;gun.position.set(0,-.86,-3.45);g.add(gun);
+ for(const s of[-1,1]){
+  const intake=new THREE.Mesh(new THREE.BoxGeometry(.42,.62,1.7),metal);intake.position.set(s*.98,-.25,-1.55);g.add(intake);
+  const mouth=new THREE.Mesh(new THREE.BoxGeometry(.3,.48,.06),dark);mouth.position.set(s*.98,-.25,-2.41);g.add(mouth);
+ }
+ // 翼：後ろへ流れた台形を薄く押し出す（右側を作って左は鏡写し）
+ const wingGeo=(pts,th)=>{const sh=new THREE.Shape();pts.forEach(([x,z],i)=>i?sh.lineTo(x,z):sh.moveTo(x,z));const ge=new THREE.ExtrudeGeometry(sh,{depth:th,bevelEnabled:true,bevelThickness:.03,bevelSize:.04,bevelSegments:1});ge.rotateX(Math.PI/2);ge.translate(0,th/2,0);
+  const uv=ge.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*.45,uv.getY(i)*.45);return ge};
+ const upper=wingGeo([[0,-.95],[3.9,.4],[3.9,1.05],[0,1.05]],.12);
+ const lower=wingGeo([[0,-.4],[3.8,1.25],[3.8,2.1],[0,1.75]],.13);
+ const lowerPivots=[];
+ for(const s of[-1,1]){
+  const side=new THREE.Group();side.scale.x=s;g.add(side);
+  const uw=new THREE.Mesh(upper,metal);uw.position.set(.7,.7,-.15);uw.rotation.z=.04;side.add(uw);
+  // 下の翼：むき出しの関節と油圧の腕で吊り、角度を変えられる
+  const piv=new THREE.Group();piv.position.set(.72,-.55,.55);piv.rotation.z=-.5;side.add(piv);lowerPivots.push(piv);
+  const lw=new THREE.Mesh(lower,metal);lw.position.set(.15,0,0);piv.add(lw);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.5,10),joint);hub.rotation.x=Math.PI/2;hub.position.set(0,0,.35);piv.add(hub);
+  const hub2=hub.clone();hub2.position.z=1.25;piv.add(hub2);
+  for(const z of[.9,1.8]){const arm=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,.9,6),dark);arm.position.set(.55,-.2,z);arm.rotation.z=.5;side.add(arm)}
+  // 翼端の航法灯（右が緑、左が赤）
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.07,8,6),new THREE.MeshBasicMaterial({color:s>0?'#5dff8a':'#ff4a4a'}));lamp.position.set(4.6,.7,.8);side.add(lamp);
+  const lamp2=lamp.clone();lamp2.position.set(3.95,0,1.75);piv.add(lamp2);
+  // 双発エンジンの排気口
+  const noz=new THREE.Mesh(new THREE.CylinderGeometry(.3,.26,.8,14,1,true),joint);noz.rotation.x=Math.PI/2;noz.position.set(s*.3,-.08,3.75);g.add(noz);
+  const inner=new THREE.Mesh(new THREE.CircleGeometry(.24,14),new THREE.MeshBasicMaterial({color:'#1a1410'}));inner.position.set(s*.3,-.08,3.6);inner.rotation.y=Math.PI;g.add(inner);
+ }
+ g.userData.lowerPivots=lowerPivots;
+ g.userData.exhaust=[new V3(-.3,-.08,4.2),new V3(.3,-.08,4.2)];
+ g.userData.lamps=[[new V3(4.6,.7,.8),[.4,1,.55]],[new V3(-4.6,.7,.8),[1,.3,.3]]];
  return g;
 }
 function enemyModel(kind){
@@ -614,7 +670,7 @@ function updateDemo(dt){
   player.fire=.075;
   const flight=player.pos.distanceTo(target.pos)/520;
   const aim=tmpA.copy(target.pos).addScaledVector(target.T,-target.v*flight).sub(player.pos).normalize();
-  for(const side of[-1,1]){const o=player.pos.clone().addScaledVector(player.R,side*2.2).addScaledVector(player.U,-.1);
+  for(const side of[-1,1]){const o=player.pos.clone().addScaledVector(player.R,side*1.3).addScaledVector(player.U,-.4);
    bullets.push({x:o.x,y:o.y,z:o.z,vx:aim.x*520+player.T.x*opt.speed,vy:aim.y*520+player.T.y*opt.speed,vz:aim.z*520+player.T.z*opt.speed,age:0});
    add({kind:'flash',x:o.x+player.T.x,y:o.y+player.T.y,z:o.z+player.T.z,life:.05,size:1.6,pal:'fire'})}
  }
@@ -671,6 +727,9 @@ function update(dt){
  if(opt.auto)updateDemo(dt);
  const o=player.obj;o.position.copy(player.pos);o.up.set(0,1,0);o.lookAt(tmpA.copy(player.pos).sub(player.Ts));
  o.rotateX(clamp(player.vy*.01,-.3,.3));o.rotateZ(player.bank);
+ // 下の翼：速いほど下へ開き、旋回では内側の翼をたたむ
+ {const base=.38+clamp((opt.speed-60)/260,0,1)*.32;o.userData.lowerPivots.forEach((pv,i)=>{const s=i?1:-1,want=-(base+clamp(player.bank*s,-.25,.25)*.6);pv.rotation.z+=(want-pv.rotation.z)*Math.min(1,dt*3)})}
+ o.updateMatrixWorld();
  o.visible=opt.view==='chase';
  for(let i=parts.length-1;i>=0;i--){
   const p=parts[i];
@@ -726,7 +785,9 @@ function build(){
   }
  }
  // 自機のエンジンの炎
- if(opt.view==='chase'){const back=new V3(0,0,2.9).applyEuler(player.obj.rotation).add(player.obj.position),f=.8+Math.random()*.3;pushGlow(back.x,back.y,back.z,1.3*f,0,.45,.7,1,.55,0);pushGlow(back.x,back.y,back.z,.55,0,1,1,1,.8,0)}
+ if(opt.view==='chase'){const O=player.obj;
+  for(const e of O.userData.exhaust){const b=O.localToWorld(tmpV.copy(e)),f=.8+Math.random()*.3;pushGlow(b.x,b.y,b.z,1.1*f,0,1,.62,.3,.5,0);pushGlow(b.x,b.y,b.z,.45,0,1,.95,.8,.8,0)}
+  const blink=Math.sin(simT*6)>0?1:.35;for(const [l,c] of O.userData.lamps){const b=O.localToWorld(tmpV.copy(l));pushGlow(b.x,b.y,b.z,.7,0,c[0],c[1],c[2],.7*blink,0)}}
  // 曳光弾
  for(const b of bullets)pushStreak(b.x,b.y,b.z,b.x-b.vx*.012,b.y-b.vy*.012,b.z-b.vz*.012,.22,1,.85,.5,1);
  // 煙は奥から手前の順に描く
