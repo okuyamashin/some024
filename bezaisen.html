@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>弁才船 帆走シミュレーター</title>
+<meta name="claude:search" content="江戸時代の木造和船・弁才船（千石船）を3Dで走らせる帆走シミュレーター。一枚の大きな横帆の帆桁を回して風をとらえ、凪や向かい風では船尾の櫓をこいで進む。自動操縦で3つのブイを周回し、波・海流・風の強さを変えられる。和船、帆船シム、セーリングゲーム。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Shippori+Mincho:wght@700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--ink:#f3ece0;--dim:#c9b9a2;--glass:rgba(32,20,10,.78);--line:rgba(255,235,205,.16);--acc:#e2502c;--wind:#9bd8ff;--cur:#5fe3c2}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#20303a;color:var(--ink);font:15px/1.45 "Zen Kaku Gothic New",system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+.g{position:fixed;background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px}
+header{left:14px;top:14px;padding:10px 14px;max-width:min(430px,calc(100% - 140px))}
+h1{margin:0;font:700 clamp(20px,2.8vw,30px)/1.1 "Shippori Mincho",serif}
+header p{margin:4px 0 0;font-size:13px;color:var(--dim)}
+#panel{right:14px;top:14px;width:296px;padding:12px 16px 14px;max-height:calc(100% - 250px);overflow:auto}
+h2{margin:0 0 8px;font-size:15px}
+.pre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+button{font:inherit;color:var(--ink);background:rgba(255,240,220,.08);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:4px 12px;cursor:pointer}
+button:hover{background:rgba(255,240,220,.16)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{margin:8px 0 2px}
+.row label{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+.row output{color:var(--ink);font:600 15px "Barlow Condensed",sans-serif}
+input[type=range]{width:100%;accent-color:var(--acc);height:26px;margin:0}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);flex:none}
+.keys{font-size:12px;color:var(--dim);margin:10px 0 0}
+#inst{left:14px;bottom:14px;width:280px;padding:12px 16px}
+.big{display:flex;align-items:baseline;gap:8px}
+.big b{font:600 52px/1 "Barlow Condensed",sans-serif}
+.big span{color:var(--dim);font-size:13px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:8px 0}
+dl div{display:flex;flex-direction:column}
+dt{font-size:12px;color:var(--dim)}
+dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
+#mode{font-size:13px;font-weight:700;color:#ff8a5c;margin:0 0 6px}
+#trim{font-size:13px;padding:5px 9px;border-radius:8px;background:rgba(255,240,220,.08);margin-bottom:8px}
+#trim.ok{background:rgba(95,227,194,.18)}#trim.bad{background:rgba(226,80,44,.3)}
+.bar{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-top:5px}
+.bar i{display:block;height:8px;background:rgba(255,240,220,.12);border-radius:4px;position:relative;overflow:hidden}
+.bar s{position:absolute;top:0;bottom:0;left:0;background:var(--acc);border-radius:4px}
+.bar i.mid::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:rgba(255,255,255,.5)}
+#map{right:14px;bottom:14px;width:210px;height:210px;padding:0;border-radius:50%}
+#touch{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px}
+#touch button{min-width:54px;min-height:52px;background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:14px;user-select:none;-webkit-user-select:none;touch-action:none;padding:4px 10px}
+#touch button.on{background:var(--acc);color:#1b0d05}
+#gear{display:none;right:14px;top:14px;position:fixed;background:var(--glass)}
+#toast{left:50%;top:18px;transform:translateX(-50%);padding:8px 16px;font-weight:700;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#20303a;font-size:16px;z-index:9}
+@media(max-width:820px){
+ #gear{display:block}
+ #panel{display:none;top:60px;max-height:calc(100% - 200px);z-index:3}
+ #panel.open{display:block}
+ #map{width:118px;height:118px;top:62px;bottom:auto}
+ #inst{left:8px;right:8px;bottom:76px;width:auto;padding:8px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
+ .big b{font-size:38px}
+ dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;margin:0}
+ h1{font-size:18px}
+ dd{font-size:16px}
+ #mode,#trim,.bar{grid-column:1/-1;margin:0}
+ header{left:8px;top:8px;padding:8px 12px}
+ header p{display:none}
+ #touch{bottom:10px;gap:4px}
+ #touch button{min-width:46px;padding:4px 6px;font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="弁才船と海の3D表示"></canvas>
+<header class="g">
+ <h1>弁才船 帆走シミュレーター</h1>
+ <p>一枚の大きな横帆の帆桁を回して風をとらえる。風上には弱いので、凪や向かい風では櫓をこぐ。</p>
+</header>
+<button id="gear" class="g">海況 ▾</button>
+<aside id="panel" class="g">
+ <h2>海況</h2>
+ <div class="pre">
+  <button data-p="calm">凪ぎ</button>
+  <button data-p="fair">順風</button>
+  <button data-p="storm">時化</button>
+ </div>
+ <div id="sliders"></div>
+ <label class="chk"><input type="checkbox" id="pilot" checked> 自動操縦（ブイを自動で周回）</label>
+ <label class="chk"><input type="checkbox" id="oarAuto" checked> 風が弱い・止まったら櫓でこぐ</label>
+ <label class="chk"><input type="checkbox" id="auto"> 帆桁を自動で回す</label>
+ <label class="chk"><input type="checkbox" id="follow" checked> カメラを船の向きに追従</label>
+ <button id="reset">スタート地点に戻る</button>
+ <p class="keys">自動操縦中に舵や帆桁を操作すると手動に切り替わります。<br>← → / A D：舵　↑ ↓ / W S：帆桁を回す　R：櫓<br>ドラッグ：視点　ホイール・ピンチ：ズーム</p>
+</aside>
+<section id="inst" class="g">
+ <div class="big"><b id="sog">0.0</b><span>kt<br>対地速度</span></div>
+ <dl>
+  <div><dt>針路</dt><dd id="hdg">—</dd></div>
+  <div><dt>見かけの風</dt><dd id="aw">—</dd></div>
+  <div><dt>対水速度</dt><dd id="stw">—</dd></div>
+  <div><dt>帆桁</dt><dd id="yardV">—</dd></div>
+ </dl>
+ <div id="mode">自動操縦</div>
+ <div id="trim">帆：—</div>
+ <div class="bar">帆桁<i class="mid"><s id="yardBar"></s></i></div>
+ <div class="bar">舵<i class="mid"><s id="rudBar"></s></i></div>
+</section>
+<canvas id="map" class="g" aria-label="ミニマップ"></canvas>
+<div id="touch">
+ <button data-k="left" aria-label="舵を左へ">◀ 左</button>
+ <button data-k="in" aria-label="帆桁を左回しに">桁 ⟲</button>
+ <button id="oarBtn" aria-label="櫓をこぐ・やめる">櫓</button>
+ <button data-k="out" aria-label="帆桁を右回しに">桁 ⟳</button>
+ <button data-k="right" aria-label="舵を右へ">右 ▶</button>
+</div>
+<div id="toast" class="g"></div>
+<div id="load">海を準備しています…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const D2R=Math.PI/180,KT=0.514444,G=9.81;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const DIRS=['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+const dirName=d=>DIRS[Math.round(((d%360)+360)%360/22.5)%16];
+
+/* ---------- 設定 ---------- */
+const S={wind:14,windDir:20,gust:30,cur:0.8,curDir:90,wave:1.2};
+const PRESETS={
+ calm:{wind:3,windDir:20,gust:10,cur:0.4,curDir:90,wave:0.3},
+ fair:{wind:16,windDir:200,gust:25,cur:1.0,curDir:250,wave:1.5},
+ storm:{wind:28,windDir:340,gust:55,cur:2.0,curDir:30,wave:3.5}
+};
+try{Object.assign(S,JSON.parse(localStorage.getItem('bezaisen-sim')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('bezaisen-sim',JSON.stringify(S))}catch(e){}};
+const SL=[
+ {id:'wind',label:'風速',min:0,max:30,step:1,fmt:v=>v+' kt'},
+ {id:'windDir',label:'風向（吹いてくる方角）',min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
+ {id:'gust',label:'突風の強さ',min:0,max:100,step:5,fmt:v=>v+'%'},
+ {id:'cur',label:'海流の速さ',min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' kt'},
+ {id:'curDir',label:'海流の向き（流れていく方角）',min:0,max:355,step:5,fmt:v=>dirName(v)+' '+v+'°'},
+ {id:'wave',label:'波高',min:0,max:4,step:0.1,fmt:v=>(+v).toFixed(1)+' m'}
+];
+$('sliders').innerHTML=SL.map(s=>`<div class="row"><label for="s-${s.id}">${s.label}<output id="o-${s.id}"></output></label><input type="range" id="s-${s.id}" min="${s.min}" max="${s.max}" step="${s.step}"></div>`).join('');
+function syncUI(){for(const s of SL){$('s-'+s.id).value=S[s.id];$('o-'+s.id).textContent=s.fmt(S[s.id])}}
+for(const s of SL){$('s-'+s.id).addEventListener('input',e=>{S[s.id]=+e.target.value;$('o-'+s.id).textContent=s.fmt(S[s.id]);if(s.id==='wave'||s.id==='windDir')setupWaves();save()})}
+document.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>{Object.assign(S,PRESETS[b.dataset.p]);syncUI();setupWaves();save()}));
+$('gear').addEventListener('click',()=>$('panel').classList.toggle('open'));
+syncUI();
+
+/* ---------- three.js 基本 ---------- */
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(55,1,0.3,6000);
+const SKY_H=new THREE.Color('#e8dcc6'),SKY_Z=new THREE.Color('#3f7fb5');
+const SUN=new THREE.Vector3(-0.45,0.32,-0.83).normalize();
+scene.fog=new THREE.Fog(SKY_H,300,1500);
+scene.add(new THREE.HemisphereLight(0xfff1dc,0x1d3a48,0.75));
+const sunL=new THREE.DirectionalLight(0xffe6c4,1.0);sunL.position.copy(SUN).multiplyScalar(100);scene.add(sunL);
+
+const sky=new THREE.Mesh(new THREE.SphereGeometry(4000,32,16),new THREE.ShaderMaterial({
+ side:THREE.BackSide,depthWrite:false,fog:false,
+ uniforms:{uH:{value:SKY_H},uZ:{value:SKY_Z},uSun:{value:SUN}},
+ vertexShader:`varying vec3 vD;void main(){vec4 w=modelMatrix*vec4(position,1.);vD=w.xyz-cameraPosition;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:`uniform vec3 uH,uZ,uSun;varying vec3 vD;void main(){vec3 d=normalize(vD);float h=clamp(d.y,0.,1.);vec3 c=mix(uH,uZ,pow(h,.42));float s=max(dot(d,uSun),0.);c+=vec3(1.,.85,.6)*(pow(s,900.)*5.+pow(s,8.)*.3);gl_FragColor=vec4(c,1.);}`
+}));
+sky.renderOrder=-1;scene.add(sky);
+
+/* ---------- 波（ゲルストナー波） ---------- */
+const NW=5,waves=[];
+const uA=[],uB=[];for(let i=0;i<NW;i++){uA.push(new THREE.Vector4());uB.push(new THREE.Vector4())}
+let waveAmp=0;
+function setupWaves(){
+ const H=S.wave,blow=(S.windDir+180)*D2R;
+ const defs=[[1,64,0],[0.6,38,0.45],[0.38,22,-0.55],[0.22,12,0.95],[0.12,7,-1.25]];
+ waves.length=0;waveAmp=0;
+ defs.forEach(([fa,l,da],i)=>{
+  const a=H*0.5*fa/1.45,k=2*Math.PI/l,b=blow+da;
+  const v={dx:Math.sin(b),dz:-Math.cos(b),a,k,w:Math.sqrt(G*k),q:a>0?0.6/(k*a*NW):0,ph:i*1.7};
+  waves.push(v);waveAmp+=a;uA[i].set(v.dx,v.dz,a,k);uB[i].set(v.q,v.w,v.ph,0);
+ });
+}
+setupWaves();
+const tmp=[0,0,0];
+function wdisp(x,z,t){let dx=0,dy=0,dz=0;for(const v of waves){const th=v.k*(v.dx*x+v.dz*z)-v.w*t+v.ph,c=Math.cos(th);dx+=v.q*v.a*v.dx*c;dz+=v.q*v.a*v.dz*c;dy+=v.a*Math.sin(th)}tmp[0]=dx;tmp[1]=dy;tmp[2]=dz}
+function heightAt(x,z,t){let px=x,pz=z;for(let i=0;i<2;i++){wdisp(px,pz,t);px=x-tmp[0];pz=z-tmp[2]}wdisp(px,pz,t);return tmp[1]}
+
+const og=new THREE.PlaneGeometry(2,2,400,400);og.rotateX(-Math.PI/2);
+{const p=og.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setX(i,Math.sign(x)*x*x*1500);p.setZ(i,Math.sign(z)*z*z*1500)}}
+const oceanMat=new THREE.ShaderMaterial({
+ uniforms:{uT:{value:0},uA:{value:uA},uB:{value:uB},uSun:{value:SUN},uH:{value:SKY_H},uZ:{value:SKY_Z},
+  uDeep:{value:new THREE.Color('#0a3346')},uShal:{value:new THREE.Color('#2a8e98')},uAmp:{value:1}},
+ vertexShader:`uniform float uT;uniform vec4 uA[${NW}];uniform vec4 uB[${NW}];varying vec3 vW;varying vec3 vN;varying float vH;
+void main(){vec4 wp=modelMatrix*vec4(position,1.);vec2 p=wp.xz;vec3 d=vec3(0.);vec3 n=vec3(0.,1.,0.);
+float fade=1.-smoothstep(160.,400.,length(p-cameraPosition.xz));
+for(int i=0;i<${NW};i++){vec2 D=uA[i].xy;float a=uA[i].z*(i<2?1.:fade),k=uA[i].w,Q=uB[i].x,w=uB[i].y;
+float th=k*dot(D,p)-w*uT+uB[i].z;float c=cos(th),s=sin(th);
+d.x+=Q*a*D.x*c;d.z+=Q*a*D.y*c;d.y+=a*s;n.x-=D.x*k*a*c;n.z-=D.y*k*a*c;n.y-=Q*k*a*s;}
+wp.xyz+=d;vW=wp.xyz;vN=n;vH=d.y;gl_Position=projectionMatrix*viewMatrix*wp;}`,
+ fragmentShader:`uniform vec3 uSun,uH,uZ,uDeep,uShal;uniform float uAmp;varying vec3 vW;varying vec3 vN;varying float vH;
+void main(){vec3 N=normalize(vN);vec3 V=normalize(cameraPosition-vW);
+float fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);
+vec3 R=reflect(-V,N);R.y=abs(R.y);vec3 sky=mix(uH,uZ,pow(clamp(R.y,0.,1.),.5));
+float rs=max(dot(R,uSun),0.);float sp=pow(rs,500.)*7.+pow(rs,50.)*.3;
+float h=clamp(vH/(uAmp+.2)*.5+.5,0.,1.);
+vec3 water=mix(uDeep,uShal,h*.7)*(.5+.5*max(dot(N,uSun),0.));
+vec3 col=mix(water,sky,fr)+sp*vec3(1.,.88,.7);
+float nz=sin(vW.x*1.7+vW.z*1.3)*sin(vW.x*.9-vW.z*2.1)*.5+.5;
+float foam=smoothstep(.62,1.,vH/(uAmp*.75+.01))*step(.15,uAmp)*(.45+.55*nz);
+col=mix(col,vec3(.95,.96,.94),foam*.85);
+float dist=length(vW-cameraPosition);float fg=max(1.-exp(-dist*.0014),smoothstep(900.,1380.,dist));
+col=mix(col,uH,clamp(fg,0.,1.));gl_FragColor=vec4(col,1.);}`
+});
+const ocean=new THREE.Mesh(og,oceanMat);ocean.frustumCulled=false;scene.add(ocean);
+
+/* ---------- 弁才船のモデル（船首は -z、長さ28m） ---------- */
+const boat=new THREE.Group(),tilt=new THREE.Group();boat.add(tilt);scene.add(boat);
+const LEN=28,BEAM=3.9;
+const bAt=t=>t<0.55?BEAM*Math.pow(Math.sin(Math.PI/2*t/0.55),0.7):BEAM*(1-0.38*((t-0.55)/0.45)**2);
+const shAt=t=>2.3+2.6*(1-t/0.5)**2*(t<0.5?1:0)+1.3*((t-0.5)/0.5)**2*(t>0.5?1:0);
+const dAt=t=>0.35+1.45*Math.pow(Math.sin(Math.PI*Math.min(1,0.04+t*0.98)),0.5);
+const mStd=(c,r=.75)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+// 木目のテクスチャ
+function woodTex(base,dark,lines){const c=document.createElement('canvas');c.width=256;c.height=256;const x=c.getContext('2d');
+ x.fillStyle=base;x.fillRect(0,0,256,256);
+ for(let i=0;i<lines;i++){const y=(i+0.5)*256/lines;x.fillStyle=dark;x.globalAlpha=0.55;x.fillRect(0,y,256,1.5);
+  x.globalAlpha=0.12;for(let k=0;k<6;k++){x.fillRect(0,y+3+k*3+Math.random()*2,256,0.7)}}
+ x.globalAlpha=1;const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+{
+ const N=56,prof=[[-1,1],[-0.97,0.7],[-0.9,0.3],[-0.75,0.06],[-0.55,0],[0,0],[0.55,0],[0.75,0.06],[0.9,0.3],[0.97,0.7],[1,1]];
+ const M=prof.length-1,pos=[],uv=[],col=[],idx=[];
+ const cWood=new THREE.Color('#ffffff'),cBot=new THREE.Color('#6b5640');
+ for(let i=0;i<=N;i++){const t=i/N,z=-LEN/2+LEN*t,b=bAt(t),sh=shAt(t),d=dAt(t);
+  prof.forEach(([px,py],j)=>{const y=-d+(sh+d)*py;pos.push(b*px,y,z);uv.push(t*6,y/1.6);const c=y<0.15?cBot:cWood;col.push(c.r,c.g,c.b)})}
+ for(let i=0;i<N;i++)for(let j=0;j<M;j++){const a=i*(M+1)+j,b=a+M+1;idx.push(a,b,a+1,b,b+1,a+1)}
+ const t=1,ci=pos.length/3;pos.push(0,(shAt(t)-dAt(t))/2,LEN/2);uv.push(0,0);col.push(1,1,1);
+ for(let j=0;j<M;j++)idx.push(ci,N*(M+1)+j,N*(M+1)+j+1);
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
+ tilt.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:woodTex('#a8784a','#4a2e16',6),vertexColors:true,roughness:.8,side:THREE.DoubleSide})));
+ // 甲板
+ const dp=[],du=[],di=[];
+ for(let i=0;i<=N;i++){const t=i/N,z=-LEN/2+LEN*t,b=bAt(t)*0.98,sh=Math.min(shAt(t),2.6+1.2*Math.max(0,(t-0.7)/0.3))-0.25;dp.push(-b,sh,z,b,sh,z);du.push(0,t*5,1,t*5);if(i<N)di.push(2*i,2*i+2,2*i+1,2*i+1,2*i+2,2*i+3)}
+ const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.Float32BufferAttribute(dp,3));dg.setAttribute('uv',new THREE.Float32BufferAttribute(du,2));dg.setIndex(di);dg.computeVertexNormals();
+ tilt.add(new THREE.Mesh(dg,new THREE.MeshStandardMaterial({map:woodTex('#c49a68','#6a4826',10),roughness:.9,side:THREE.DoubleSide})));
+ // 垣立（舷側の高い囲い）
+ const rp=[],ri=[],t0=0.16,t1=0.97,RN=40;
+ for(let i=0;i<=RN;i++){const t=t0+(t1-t0)*i/RN,z=-LEN/2+LEN*t,b=bAt(t),sh=shAt(t);
+  for(const sd of[-1,1]){rp.push(sd*b,sh-0.1,z,sd*(b+0.35),sh+1.3,z)}
+  if(i<RN){const a=i*4;ri.push(a,a+4,a+1,a+1,a+4,a+5,a+2,a+6,a+3,a+3,a+6,a+7)}}
+ const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(rp,3));rg.setIndex(ri);rg.computeVertexNormals();
+ tilt.add(new THREE.Mesh(rg,new THREE.MeshStandardMaterial({color:'#6b4424',roughness:.8,side:THREE.DoubleSide})));
+ // 垣立の上の手すりと柱
+ const rail=mStd('#3e2714',.7);
+ for(let i=0;i<=RN;i+=2){const t=t0+(t1-t0)*i/RN,z=-LEN/2+LEN*t,b=bAt(t),sh=shAt(t);
+  for(const sd of[-1,1]){const p=new THREE.Mesh(new THREE.BoxGeometry(0.14,1.5,0.14),rail);p.position.set(sd*(b+0.2),sh+0.6,z);p.rotation.z=-sd*0.26;tilt.add(p)}}
+}
+const box=(w,h,d,m,x,y,z,parent=tilt)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);parent.add(o);return o};
+// 水押（船首の柱）
+{const s=box(0.5,6.2,0.7,mStd('#5a3a1e'),0,3.0,-LEN/2-0.6);s.rotation.x=-0.42}
+// 屋倉（船尾の屋形）と屋根
+box(5.2,2.0,5.5,mStd('#b98d5c',.85),0,shAt(0.7)+0.6,LEN*0.2);
+{const roof=new THREE.Mesh(new THREE.CylinderGeometry(0.01,3.4,1.3,4,1),mStd('#4a3524',.9));roof.rotation.y=Math.PI/4;roof.scale.set(1,1,1.3);roof.position.set(0,shAt(0.7)+2.25,LEN*0.2);tilt.add(roof)}
+// 舵
+const rudder=new THREE.Group();rudder.position.set(0,shAt(1)-0.6,LEN/2-0.2);tilt.add(rudder);
+box(0.25,6.4,2.8,mStd('#5a3a1e'),0,-3.6,1.2,rudder);
+box(0.35,0.35,3.6,mStd('#3e2714'),0,1.0,-1.8,rudder);
+// 帆柱と帆桁
+const mastZ=-0.8,mastH=25,yardY=shAt(0.47)+mastH-1.2;
+{const m=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.42,mastH,12),mStd('#7a5330',.7));m.position.set(0,shAt(0.47)+mastH/2-0.3,mastZ);tilt.add(m)}
+{const sp=[0,shAt(0.47)+mastH-0.6,mastZ,0,shAt(0)+3.5,-LEN/2-1.2, 0,shAt(0.47)+mastH-0.6,mastZ,0,shAt(0.85)+1.2,LEN*0.36];
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+ tilt.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:'#2e2418'})))}
+const yard=new THREE.Group();yard.position.set(0,yardY,mastZ+0.4);tilt.add(yard);
+{const y=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,19,10),mStd('#6b4424',.7));y.rotation.z=Math.PI/2;yard.add(y)}
+// 帆（木綿の反を縦に縫い合わせた横帆）
+const SW=17,SH=18;
+const sailTex=(()=>{const c=document.createElement('canvas');c.width=512;c.height=512;const x=c.getContext('2d');
+ const gr=x.createLinearGradient(0,0,0,512);gr.addColorStop(0,'#f2e9d6');gr.addColorStop(1,'#e3d5b8');x.fillStyle=gr;x.fillRect(0,0,512,512);
+ const n=18;for(let i=0;i<=n;i++){const X=i*512/n;x.fillStyle='rgba(90,70,45,.55)';x.fillRect(X-1.5,0,3,512);x.fillStyle='rgba(255,255,255,.25)';x.fillRect(X+2,0,2,512)}
+ x.fillStyle='rgba(120,95,60,.25)';for(let j=1;j<6;j++)x.fillRect(0,j*512/6,512,1);
+ const t=new THREE.CanvasTexture(c);return t})();
+const sailMat=new THREE.MeshStandardMaterial({map:sailTex,roughness:.85,side:THREE.DoubleSide});
+const NU=18,NV=14;
+const sailG=new THREE.BufferGeometry(),sailP=new Float32Array((NU+1)*(NV+1)*3),sailUV=[],sailI=[];
+for(let v=0;v<=NV;v++)for(let u=0;u<=NU;u++)sailUV.push(u/NU,1-v/NV);
+for(let v=0;v<NV;v++)for(let u=0;u<NU;u++){const a=v*(NU+1)+u,b=a+NU+1;sailI.push(a,b,a+1,a+1,b,b+1)}
+sailG.setAttribute('position',new THREE.BufferAttribute(sailP,3));sailG.setAttribute('uv',new THREE.Float32BufferAttribute(sailUV,2));sailG.setIndex(sailI);
+yard.add(new THREE.Mesh(sailG,sailMat));
+function updateSail(side,belly,flutter,t){
+ for(let v=0;v<=NV;v++){const fv=v/NV;for(let u=0;u<=NU;u++){const fu=u/NU,i=(v*(NU+1)+u)*3;
+  const w=4*fu*(1-fu),prof=0.25+0.75*Math.sin(Math.PI*fv*0.85);
+  sailP[i]=(fu-0.5)*SW*(1-0.05*fv);sailP[i+1]=-0.3-fv*SH;
+  sailP[i+2]=side*belly*w*prof+flutter*Math.sin(t*9+fu*7+fv*4)*0.25*w*fv}}
+ sailG.attributes.position.needsUpdate=true;sailG.computeVertexNormals();sailG.computeBoundingSphere();
+}
+const vane=new THREE.Group();vane.position.set(0,shAt(0.47)+mastH,mastZ);tilt.add(vane);
+{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0.4,0,0,-0.4,0,0,0,2.4],3));g.computeVertexNormals();
+ vane.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:'#e2502c',side:THREE.DoubleSide})))}
+// 水夫
+const skin=mStd('#d9a77a',.8),cloth=mStd('#2b3a67',.9),cloth2=mStd('#8a3b24',.9);
+function sailor(parent,x,y,z,m=cloth){const g=new THREE.Group();g.position.set(x,y,z);
+ const b=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.28,1.15,8),m);b.position.y=0.6;g.add(b);
+ const h=new THREE.Mesh(new THREE.SphereGeometry(0.17,10,8),skin);h.position.y=1.35;g.add(h);
+ const band=new THREE.Mesh(new THREE.TorusGeometry(0.16,0.035,6,12),mStd('#f2ede4'));band.rotation.x=Math.PI/2;band.position.y=1.42;g.add(band);
+ parent.add(g);return g}
+const helmsman=sailor(tilt,0,shAt(0.93)-0.25,LEN/2-2.4,cloth2);
+sailor(tilt,1.2,shAt(0.4)-0.25,-3.5);sailor(tilt,-1.0,shAt(0.55)-0.25,3.2,cloth2);
+// 櫓（船尾寄りの両舷に2挺ずつ）
+const oars=[];
+for(const [tt,sd] of [[0.66,1],[0.74,1],[0.66,-1],[0.74,-1]]){
+ const z=-LEN/2+LEN*tt,b=bAt(tt),sh=shAt(tt);
+ const outer=new THREE.Group();outer.position.set(sd*(b+0.3),sh+1.3,z);tilt.add(outer);
+ const inner=new THREE.Group();outer.add(inner);
+ const shaft=box(0.16,0.16,10.5,mStd('#8a6238',.7),0,0,3.25,inner);
+ const blade=box(0.08,0.7,2.4,mStd('#8a6238',.7),0,0,7.6,inner);
+ const man=sailor(outer,0,-1.55,-2.0);
+ oars.push({outer,inner,blade,man,sd,ph:tt*7+(sd>0?0:1.3)});
+}
+
+/* ---------- ブイ（コース） ---------- */
+const MARKS=[{x:0,z:-330},{x:270,z:-90},{x:-230,z:130}];
+const markMatOn=mStd('#e2502c',.5),markMatOff=mStd('#f2c230',.5);
+for(const m of MARKS){
+ const g=new THREE.Group();
+ m.body=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.6,4,16),markMatOff);m.body.position.y=1.2;g.add(m.body);
+ const top=new THREE.Mesh(new THREE.ConeGeometry(1.2,2,16),mStd('#f4f1e9',.5));top.position.y=4.2;g.add(top);
+ const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,9,6),mStd('#39434b'));pole.position.y=8;g.add(pole);
+ m.flag=new THREE.Mesh(new THREE.PlaneGeometry(2.6,1.6),new THREE.MeshBasicMaterial({color:'#f2c230',side:THREE.DoubleSide}));m.flag.position.set(1.3,11.5,0);g.add(m.flag);
+ m.g=g;g.position.set(m.x,0,m.z);scene.add(g);
+}
+
+/* ---------- 航跡・海面の漂流物・風の筋 ---------- */
+const WN=400,wakeP=new Float32Array(WN*3),wakeAge=new Float32Array(WN).fill(1),wakeV=new Float32Array(WN*2);let wakeI=0,wakeT=0;
+const wakeG=new THREE.BufferGeometry();wakeG.setAttribute('position',new THREE.BufferAttribute(wakeP,3));wakeG.setAttribute('age',new THREE.BufferAttribute(wakeAge,1));
+const wake=new THREE.Points(wakeG,new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+ vertexShader:`attribute float age;varying float vA;void main(){vA=age;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=clamp((3.+age*9.)*260./-mv.z,1.,90.);gl_Position=projectionMatrix*mv;}`,
+ fragmentShader:`varying float vA;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(1.,1.,1.,(1.-vA)*.45*smoothstep(.5,.15,d));}`}));
+wake.frustumCulled=false;scene.add(wake);
+const FN=360,flP=new Float32Array(FN*3);
+for(let i=0;i<FN;i++){flP[i*3]=(Math.random()-.5)*160;flP[i*3+2]=(Math.random()-.5)*160}
+const flG=new THREE.BufferGeometry();flG.setAttribute('position',new THREE.BufferAttribute(flP,3));
+const flecks=new THREE.Points(flG,new THREE.PointsMaterial({color:'#e3f6f4',size:0.4,transparent:true,opacity:.7,depthWrite:false}));
+flecks.frustumCulled=false;scene.add(flecks);
+const SN=260,stP=new Float32Array(SN*6),stBase=new Float32Array(SN*3);
+for(let i=0;i<SN;i++){stBase[i*3]=(Math.random()-.5)*220;stBase[i*3+1]=2+Math.random()*28;stBase[i*3+2]=(Math.random()-.5)*220}
+const stG=new THREE.BufferGeometry();stG.setAttribute('position',new THREE.BufferAttribute(stP,3));
+const streaks=new THREE.LineSegments(stG,new THREE.LineBasicMaterial({color:'#ffffff',transparent:true,opacity:.25,depthWrite:false}));
+streaks.frustumCulled=false;scene.add(streaks);
+
+/* ---------- 船の状態と物理 ---------- */
+// 千石船ほど：排水量約120t、帆面積約300m²。キールはなく、平らな船底と大きな舵で横流れに抵抗する
+const MASS=120000,IZZ=4.5e6,IXX=1.6e6,SAIL_A=300,RHO=1.2,H_CE=14,RM=MASS*G*1.1,YMAX=1.0,ROW_F=3000;
+const NOGO=68*D2R;
+const B={};
+function resetBoat(){Object.assign(B,{x:0,z:120,vx:0,vz:0,psi:110*D2R,r:0,gamma:-0.7,gTarget:-0.7,phi:0,phiV:0,steer:0,
+ hy:0,pitch:0,roll:0,u:0,awa:0,aws:0,cf:0,bestCf:0,bestG:0,luff:0,next:0,lapT:0,ro:0,roOn:false,roT:0,side:0,tackT:0,rowPh:0,sailSide:1});}
+resetBoat();
+let best=null;
+// 横帆の力の係数（船の前後・左右成分）。帆桁の角度 g：0で真横、正で右舷側の端が前へ
+function sailCoef(g,df,ds){const cg=Math.cos(g),sg=Math.sin(g),dn=df*cg-ds*sg,dc=df*sg+ds*cg;
+ const Cn=1.4*Math.abs(dn)*(1+0.6*dc*dc),s=Math.sign(dn);return[Cn*s*cg+0.06*df,-Cn*s*sg+0.06*ds,s]}
+const keys={left:false,right:false,in:false,out:false};
+let simT=0,autoTrim=false,pilotOn=true;
+const W=[0,0],C=[0,0];
+function updateEnv(t){
+ const gs=S.gust/100,n1=(Math.sin(t*.31)+.6*Math.sin(t*.73+1.3)+.3*Math.sin(t*1.7+2.1))/1.9,n2=(Math.sin(t*.19+.5)+.5*Math.sin(t*.53+2.2))/1.5;
+ const ws=Math.max(0,S.wind*KT*(1+0.5*gs*n1)),wd=(S.windDir+25*gs*n2)*D2R;
+ W[0]=-Math.sin(wd)*ws;W[1]=Math.cos(wd)*ws;
+ const cs=S.cur*KT,cd=S.curDir*D2R;C[0]=Math.sin(cd)*cs;C[1]=-Math.cos(cd)*cs;
+ return{ws,wd};
+}
+function step(dt,t){
+ const fx=Math.sin(B.psi),fz=-Math.cos(B.psi),sx=Math.cos(B.psi),sz=Math.sin(B.psi);
+ const wx=B.vx-C[0],wz=B.vz-C[1],u=wx*fx+wz*fz,vl=wx*sx+wz*sz,au=Math.abs(u);
+ const ax=W[0]-B.vx,az=W[1]-B.vz,Af=ax*fx+az*fz,As=ax*sx+az*sz,aws=Math.hypot(Af,As);
+ let Ff=0,Fs=0,cf=0,bestCf=0,bestG=B.gamma;
+ if(aws>0.05){
+  const df=Af/aws,ds=As/aws;
+  let bs=-1e9;for(let i=0;i<=40;i++){const g=-YMAX+2*YMAX*i/40,[a,b]=sailCoef(g,df,ds),sc=a-0.1*Math.abs(b);if(sc>bs){bs=sc;bestG=g;bestCf=a}}
+  if(autoTrim||pilotOn)B.gTarget=bestG;
+  const[a,b,s]=sailCoef(B.gamma,df,ds);cf=a;B.sailSide=s;
+  const q=0.5*RHO*aws*aws*SAIL_A*Math.cos(B.phi)**2;Ff=q*a;Fs=q*b;
+ }
+ B.gamma+=clamp(B.gTarget-B.gamma,-dt*0.3,dt*0.3);
+ // ヒール
+ const phiA=(Fs*H_CE*Math.cos(B.phi)-RM*Math.sin(B.phi)-9e5*B.phiV)/IXX;
+ B.phiV+=phiA*dt;B.phi=clamp(B.phi+B.phiV*dt,-0.9,0.9);
+ // 船体の抵抗（平底で横流れしやすい）
+ const Hf=-Math.sign(u)*(800*au+1100*u*u+60000*Math.max(0,au-5)**2);
+ const Hs=-(20000*vl+30000*vl*Math.abs(vl)+25000*au*vl);
+ // 櫓：こぐたびに脈打つ推力
+ const Fr=ROW_F*B.ro*(0.75+0.5*Math.max(0,Math.sin(B.rowPh*2)));
+ const e=1.5,gx=(heightAt(B.x+e,B.z,t)-heightAt(B.x-e,B.z,t))/(2*e),gz=(heightAt(B.x,B.z+e,t)-heightAt(B.x,B.z-e,t))/(2*e);
+ const Fx=fx*(Fr+Ff+Hf)+sx*(Fs+Hs)-MASS*G*gx*0.2,Fz=fz*(Fr+Ff+Hf)+sz*(Fs+Hs)-MASS*G*gz*0.2;
+ B.vx+=Fx/MASS*dt;B.vz+=Fz/MASS*dt;B.x+=B.vx*dt;B.z+=B.vz*dt;
+ // 舵と回頭。櫓をこいでいるときは左右のこぎ分けでも回れる
+ const rud=B.steer*0.6;
+ const tq=3.2e4*Math.sin(rud)*u*au+7e4*B.steer*B.ro+8e3*B.steer-0.5*Fs-(4e5+6e5*au)*B.r-3e6*B.r*Math.abs(B.r);
+ B.r+=tq/IZZ*dt;B.psi=wrap(B.psi+B.r*dt);
+ Object.assign(B,{u,aws,cf,bestCf,bestG,awa:Math.atan2(-As,-Af),luff:aws>0.8?clamp(1-Math.abs(cf)/0.25,0,1):0});
+}
+$('auto').addEventListener('change',e=>autoTrim=e.target.checked);
+$('reset').addEventListener('click',()=>{resetBoat();toast('スタート地点に戻りました')});
+const setRo=(on,msg)=>{B.roOn=on;B.roT=0;$('oarBtn').classList.toggle('on',on);if(msg)toast(msg)};
+$('oarBtn').addEventListener('click',()=>setRo(!B.roOn,B.roOn?'櫓をしまいます':'櫓をこぎます'));
+
+/* 自動操縦：次のブイへ。風上にあるときはジグザグに上る。凪で櫓をこいでいるときはまっすぐ向かう */
+function autopilot(dt){
+ const m=MARKS[B.next],brg=Math.atan2(m.x-B.x,-(m.z-B.z)),wd=S.windDir*D2R,r=wrap(brg-wd);
+ B.tackT+=dt;let want;
+ if(Math.abs(r)>=NOGO||(B.roOn&&S.wind<6)){want=brg;B.side=0}
+ else{
+  if(!B.side)B.side=r>=0?1:-1;
+  if(B.tackT>150&&r*B.side<-0.05){B.side=-B.side;B.tackT=0;toast('上手回し：風上へジグザグに上ります')}
+  want=wd+B.side*NOGO;
+ }
+ return clamp(wrap(want-B.psi)*2.2-B.r*10,-1,1);
+}
+
+/* ---------- 入力 ---------- */
+const KM={ArrowLeft:'left',a:'left',A:'left',ArrowRight:'right',d:'right',D:'right',ArrowUp:'in',w:'in',W:'in',ArrowDown:'out',s:'out',S:'out'};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type==='range'&&e.key.startsWith('Arrow'))return;
+ if((e.key==='r'||e.key==='R')&&!e.repeat){$('oarBtn').click();return}
+ const k=KM[e.key];if(k){keys[k]=true;e.preventDefault()}});
+addEventListener('keyup',e=>{const k=KM[e.key];if(k)keys[k]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+document.querySelectorAll('#touch button[data-k]').forEach(b=>{
+ const k=b.dataset.k,on=v=>e=>{e.preventDefault();keys[k]=v;b.classList.toggle('on',v)};
+ b.addEventListener('pointerdown',on(true));b.addEventListener('pointerup',on(false));b.addEventListener('pointerleave',on(false));b.addEventListener('pointercancel',on(false));
+});
+let camYaw=0.5,camPitch=0.28,camDist=80,camHead=B.psi;
+const ptrs=new Map();let pinch0=0;
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch0=Math.hypot(a.x-b.x,a.y-b.y)}});
+canvas.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;
+ if(ptrs.size===1){camYaw-=(e.clientX-p.x)*0.006;camPitch=clamp(camPitch+(e.clientY-p.y)*0.004,0.03,1.35)}
+ p.x=e.clientX;p.y=e.clientY;
+ if(ptrs.size===2){const[a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch0)camDist=clamp(camDist*pinch0/d,20,400);pinch0=d}});
+const up=e=>{ptrs.delete(e.pointerId);pinch0=0};
+canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+canvas.addEventListener('wheel',e=>{e.preventDefault();camDist=clamp(camDist*Math.exp(e.deltaY*0.001),20,400)},{passive:false});
+
+/* ---------- HUD ---------- */
+let toastT=0;
+function toast(s){const el=$('toast');el.textContent=s;el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),2600)}
+const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const mapC=$('map'),mctx=mapC.getContext('2d');
+function drawMap(env){
+ const dpr=Math.min(devicePixelRatio,2),w=mapC.clientWidth,h=mapC.clientHeight;
+ if(mapC.width!==Math.round(w*dpr)){mapC.width=Math.round(w*dpr);mapC.height=Math.round(h*dpr)}
+ const c=mctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+ const R=w/2,sc=(R-10)/480;
+ c.save();c.translate(R,R);
+ c.strokeStyle='rgba(255,240,220,.12)';c.lineWidth=1;for(const r of[200,400]){c.beginPath();c.arc(0,0,r*sc,0,7);c.stroke()}
+ c.fillStyle='rgba(255,240,220,.55)';c.font='600 11px "Barlow Condensed",sans-serif';c.textAlign='center';c.fillText('N',0,-R+12);
+ const P=(x,z)=>[(x-B.x)*sc,(z-B.z)*sc];
+ const nm=MARKS[B.next],[nx,nz]=P(nm.x,nm.z);
+ c.setLineDash([3,4]);c.strokeStyle='rgba(226,80,44,.75)';c.beginPath();c.moveTo(0,0);c.lineTo(nx,nz);c.stroke();c.setLineDash([]);
+ MARKS.forEach((m,i)=>{let[x,y]=P(m.x,m.z);const d=Math.hypot(x,y);if(d>R-8){x*=(R-8)/d;y*=(R-8)/d}
+  c.fillStyle=i===B.next?'#e2502c':'#f2c230';c.beginPath();c.arc(x,y,i===B.next?6:4,0,7);c.fill();
+  c.fillStyle='#1a0e05';c.font='700 9px sans-serif';c.fillText(i+1,x,y+3)});
+ c.rotate(B.psi);c.fillStyle='#fff';c.beginPath();c.moveTo(0,-10);c.lineTo(5,7);c.lineTo(-5,7);c.closePath();c.fill();
+ c.restore();
+ const arrow=(ang,len,col,label,y0)=>{c.save();c.translate(R,y0);c.rotate(ang);c.strokeStyle=col;c.fillStyle=col;c.lineWidth=2.5;
+  c.beginPath();c.moveTo(0,len/2);c.lineTo(0,-len/2);c.stroke();c.beginPath();c.moveTo(0,-len/2-5);c.lineTo(4,-len/2+2);c.lineTo(-4,-len/2+2);c.closePath();c.fill();c.restore();
+  c.fillStyle=col;c.font='600 12px "Zen Kaku Gothic New",sans-serif';c.fillText(label,R,y0+len/2+14)};
+ if(w>150){arrow(env.wd+Math.PI,22,'#9bd8ff','風 '+(env.ws/KT).toFixed(0)+'kt',R+R*0.35);
+  if(S.cur>0)arrow(S.curDir*D2R,16,'#5fe3c2','潮 '+S.cur.toFixed(1),R-R*0.62)}
+}
+let hudT=0;
+function hud(env){
+ $('sog').textContent=(Math.hypot(B.vx,B.vz)/KT).toFixed(1);
+ const hd=((B.psi/D2R)%360+360)%360;
+ $('hdg').textContent=String(Math.round(hd)%360).padStart(3,'0')+'° '+dirName(hd);
+ const awa=B.awa/D2R;
+ $('aw').textContent=(awa>=0?'右':'左')+Math.abs(awa).toFixed(0)+'° '+(B.aws/KT).toFixed(0)+'kt';
+ $('stw').textContent=(B.u/KT).toFixed(1)+' kt';
+ $('yardV').textContent=(B.gamma>=0?'⟲':'⟳')+Math.abs(B.gamma/D2R).toFixed(0)+'°';
+ $('yardBar').style.left=(50+Math.min(0,B.gamma/YMAX)*50)+'%';$('yardBar').style.width=(Math.abs(B.gamma/YMAX)*50)+'%';
+ $('rudBar').style.left=(50+Math.min(0,B.steer)*50)+'%';$('rudBar').style.width=(Math.abs(B.steer)*50)+'%';
+ $('mode').textContent=(pilotOn?'自動操縦':'手動')+'・'+(B.roOn?'櫓でこいでいる':'帆走')+' → ブイ'+(B.next+1)+(B.lapT?'　'+fmtT(simT-B.lapT):'');
+ const el=$('trim');let msg,cl='';
+ const twa=Math.abs(wrap(env.wd-B.psi))/D2R;
+ if(B.aws<0.8){msg='帆：風がほとんどない'}
+ else if(B.cf<-0.05){msg='帆：裏帆（前から風を受けて押し戻される）';cl='bad'}
+ else if(twa<NOGO/D2R-6){msg='帆：風上に向きすぎ。横帆は風上に弱い';cl='bad'}
+ else if(B.cf<0.7*B.bestCf){msg='帆：帆桁を'+(B.bestG>B.gamma?'⟲':'⟳')+'へ回して風をとらえる';cl='bad'}
+ else{msg='帆：よく風をはらんでいる';cl='ok'}
+ if(B.roOn&&cl==='bad'){msg='櫓でこいで進んでいる';cl=''}
+ el.textContent=msg;el.className=cl;
+ drawMap(env);
+}
+
+/* ---------- ループ ---------- */
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+let last=performance.now();
+const camPos=new THREE.Vector3(),camTgt=new THREE.Vector3();
+function frame(now){
+ const dt=Math.min(0.05,(now-last)/1000);last=now;simT+=dt;
+ const t=simT,env=updateEnv(t);
+ // 操作
+ let st=(keys.right?1:0)-(keys.left?1:0);
+ pilotOn=$('pilot').checked;
+ if(pilotOn&&(st||keys.in||keys.out)){$('pilot').checked=pilotOn=false;toast('手動操縦に切り替えました')}
+ if(pilotOn)st=autopilot(dt);
+ B.steer+=clamp(st-B.steer,-dt*1.2,dt*1.2);
+ if(!autoTrim&&!pilotOn){if(keys.in)B.gTarget+=dt*0.35;if(keys.out)B.gTarget-=dt*0.35}
+ B.gTarget=clamp(B.gTarget,-YMAX,YMAX);
+ // 櫓の自動判断：止まりかけ（6秒）か凪ならこぎ始め、帆走できる風に戻って12秒たてばやめる
+ if($('oarAuto').checked){
+  const sailable=env.ws>4*KT&&Math.abs(wrap(env.wd-B.psi))>NOGO-5*D2R;
+  if(!B.roOn){B.roT=(B.u<0.5||env.ws<2.5*KT)?B.roT+dt:0;if(B.roT>6)setRo(true,'船足が止まったので櫓をこぎ始めます')}
+  else{B.roT=sailable?B.roT+dt:0;if(B.roT>12)setRo(false,'風をはらんだので櫓をしまいます')}
+ }
+ B.ro+=((B.roOn?1:0)-B.ro)*Math.min(1,dt*0.8);
+ B.rowPh+=dt*Math.PI*1.4*B.ro;
+ const n=Math.ceil(dt/0.01);for(let i=0;i<n;i++)step(dt/n,t);
+ // 波による姿勢
+ const fx=Math.sin(B.psi),fz=-Math.cos(B.psi),sx=Math.cos(B.psi),sz=Math.sin(B.psi);
+ const hB=heightAt(B.x+fx*11,B.z+fz*11,t),hS=heightAt(B.x-fx*11,B.z-fz*11,t),hP=heightAt(B.x-sx*3.5,B.z-sz*3.5,t),hR=heightAt(B.x+sx*3.5,B.z+sz*3.5,t),hC=heightAt(B.x,B.z,t);
+ const k=Math.min(1,dt*2.5);
+ B.hy+=((hB+hS+hP+hR+hC*2)/6-B.hy)*k;
+ B.pitch+=(Math.atan2(hB-hS,22)-B.pitch)*k;
+ B.roll+=(Math.atan2(hR-hP,7)-B.roll)*k;
+ boat.position.set(B.x,B.hy-0.1,B.z);boat.rotation.y=-B.psi;
+ tilt.rotation.set(B.pitch,0,B.roll-B.phi,'XZY');
+ rudder.rotation.y=B.steer*0.6;
+ helmsman.position.x=-B.steer*1.6;
+ yard.rotation.y=B.gamma;
+ const press=clamp(B.aws/7,0.25,1);
+ updateSail(-B.sailSide,1.8*press*(1-0.6*B.luff),B.luff*clamp(B.aws/3,0,1),t);
+ const ax=W[0]-B.vx,az=W[1]-B.vz;vane.rotation.y=Math.atan2(ax*sx+az*sz,-(ax*fx+az*fz));
+ // 櫓の動き：左右に振りながら羽根をひねる（八の字の動き）
+ for(const o of oars){const p=B.rowPh+o.ph,r=B.ro;
+  o.outer.rotation.y=o.sd*(0.08+r*(0.55+0.28*Math.sin(p)));
+  o.inner.rotation.x=-0.05+r*0.47;
+  o.blade.rotation.z=r*0.6*Math.cos(p);
+  o.man.rotation.y=r*0.25*Math.sin(p);o.man.position.z=-2.0-r*0.3*Math.sin(p);o.man.visible=r>0.05}
+ // ブイ
+ MARKS.forEach((m,i)=>{const h=heightAt(m.x,m.z,t);m.g.position.y=h-0.6;m.g.rotation.z=Math.sin(t*1.1+i)*0.05;
+  m.body.material=i===B.next?markMatOn:markMatOff;m.flag.material.color.set(i===B.next?'#e2502c':'#f2c230');m.flag.rotation.y=env.wd+Math.PI/2});
+ const nm=MARKS[B.next];
+ if(Math.hypot(nm.x-B.x,nm.z-B.z)<32){
+  if(B.next===MARKS.length-1){const lap=simT-B.lapT;const nb=best===null||lap<best;if(nb)best=lap;toast('1周 '+fmtT(lap)+(nb?'　最速！':'　最速 '+fmtT(best)));B.next=0;B.lapT=simT}
+  else{if(B.next===0&&B.lapT===0)B.lapT=simT;toast('ブイ'+(B.next+1)+' 通過 → 次はブイ'+(B.next+2));B.next++}
+ }
+ // 航跡
+ wakeT+=dt;const spd=Math.abs(B.u);
+ if(wakeT>0.06&&(spd>0.3||B.ro>0.3)){wakeT=0;for(const sd of[-1,1]){const i=wakeI;wakeI=(wakeI+1)%WN;
+  wakeP[i*3]=B.x-fx*13.5+sx*1.6*sd;wakeP[i*3+2]=B.z-fz*13.5+sz*1.6*sd;wakeAge[i]=1-clamp(Math.max(spd,B.ro*1.2)/2.5,0.2,1);
+  wakeV[i*2]=sx*sd*0.6;wakeV[i*2+1]=sz*sd*0.6}}
+ for(let i=0;i<WN;i++){if(wakeAge[i]>=1)continue;wakeAge[i]=Math.min(1,wakeAge[i]+dt/20);
+  wakeP[i*3]+=(C[0]+wakeV[i*2])*dt;wakeP[i*3+2]+=(C[1]+wakeV[i*2+1])*dt;wakeV[i*2]*=0.985;wakeV[i*2+1]*=0.985;
+  wakeP[i*3+1]=heightAt(wakeP[i*3],wakeP[i*3+2],t)+0.08}
+ wakeG.attributes.position.needsUpdate=true;wakeG.attributes.age.needsUpdate=true;
+ // 海流で流れる漂流物
+ for(let i=0;i<FN;i++){let x=flP[i*3]+C[0]*dt,z=flP[i*3+2]+C[1]*dt;
+  if(x-B.x>80)x-=160;if(x-B.x<-80)x+=160;if(z-B.z>80)z-=160;if(z-B.z<-80)z+=160;
+  flP[i*3]=x;flP[i*3+2]=z;flP[i*3+1]=heightAt(x,z,t)+0.05}
+ flG.attributes.position.needsUpdate=true;
+ // 風の筋
+ const wl=Math.hypot(W[0],W[1]),ux=wl?W[0]/wl:0,uz=wl?W[1]/wl:0,len=2+wl*0.6;
+ for(let i=0;i<SN;i++){let x=stBase[i*3]+W[0]*dt,z=stBase[i*3+2]+W[1]*dt;
+  if(x-B.x>110)x-=220;if(x-B.x<-110)x+=220;if(z-B.z>110)z-=220;if(z-B.z<-110)z+=220;
+  stBase[i*3]=x;stBase[i*3+2]=z;const y=stBase[i*3+1]+B.hy;
+  stP[i*6]=x;stP[i*6+1]=y;stP[i*6+2]=z;stP[i*6+3]=x+ux*len;stP[i*6+4]=y;stP[i*6+5]=z+uz*len}
+ stG.attributes.position.needsUpdate=true;streaks.material.opacity=clamp(wl/10,0.04,0.26);
+ // カメラ
+ camHead+=wrap(B.psi-camHead)*Math.min(1,dt*0.8);
+ const base=($('follow').checked?camHead:0)+camYaw;
+ camTgt.set(B.x,B.hy+9,B.z);
+ camPos.set(B.x-Math.sin(base)*camDist*Math.cos(camPitch),B.hy+9+camDist*Math.sin(camPitch),B.z+Math.cos(base)*camDist*Math.cos(camPitch));
+ camPos.y=Math.max(camPos.y,heightAt(camPos.x,camPos.z,t)+1.5);
+ camera.position.copy(camPos);camera.lookAt(camTgt);
+ sky.position.copy(camera.position);ocean.position.set(camera.position.x,0,camera.position.z);
+ oceanMat.uniforms.uT.value=t;oceanMat.uniforms.uAmp.value=waveAmp;
+ renderer.render(scene,camera);
+ hudT+=dt;if(hudT>0.1){hudT=0;hud(env)}
+ requestAnimationFrame(frame);
+}
+$('load').remove();
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
