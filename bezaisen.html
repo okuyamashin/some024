@@ -122,6 +122,8 @@ dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
+// lang.js が読めなかったとき（ファイル単体で開いたときなど）は日本語のまま動かす
+const SITE_EN=!!window.SITE_EN,tr=window.tr||(ja=>ja);
 const $=id=>document.getElementById(id);
 const D2R=Math.PI/180,KT=0.514444,G=9.81;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

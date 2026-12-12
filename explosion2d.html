@@ -77,6 +77,8 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="lang.js"></script>
 <script>
 {
+// lang.js が読めなかったとき（ファイル単体で開いたときなど）は日本語のまま動かす
+const SITE_EN=!!window.SITE_EN,tr=window.tr||(ja=>ja);
 const $=id=>document.getElementById(id);
 const canvas=$('c'),ctx=canvas.getContext('2d');
 let W=0,H=0,DPR=1;

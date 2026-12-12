@@ -131,6 +131,8 @@ body.thumbnail #spyglass::after{left:75%;width:520px;height:520px;border-color:r
 <script src="brigantine-materials.js"></script>
 <script>
 {
+// lang.js が読めなかったとき（ファイル単体で開いたときなど）は日本語のまま動かす
+const SITE_EN=!!window.SITE_EN,tr=window.tr||(ja=>ja);
 const $=id=>document.getElementById(id);
 const thumbnailMode=new URLSearchParams(location.search).has('thumbnail');
 if(thumbnailMode)document.body.classList.add('thumbnail');
