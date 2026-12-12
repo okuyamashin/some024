@@ -31,6 +31,8 @@ header p{margin:0;color:var(--dim);font-size:12px}
 .tag{position:fixed;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;font-size:12px;letter-spacing:.1em;pointer-events:none}
 #pauseTag{top:50%;font-size:16px;padding:8px 22px;background:rgba(12,14,24,.7);border:1px solid var(--line);color:var(--ink)}
 #pauseBtn{right:16px;bottom:30px;padding:8px 16px;color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}#pauseBtn:hover{border-color:var(--acc)}#pauseBtn[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#1b1206}
+#missileBtn{right:16px;bottom:74px;padding:8px 16px;color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}#missileBtn:hover{border-color:var(--acc)}#missileBtn:disabled{opacity:.45;cursor:default}
+#lock{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(255,90,60,.75);transform:rotate(45deg);pointer-events:none}#lock.on{border-color:#ff3c28;box-shadow:0 0 8px rgba(255,60,40,.8)}
 #slowTag{top:16px;background:rgba(255,179,71,.18);border:1px solid rgba(255,179,71,.5);color:var(--acc)}
 #photoMsg{top:84px;background:rgba(12,14,24,.62);border:1px solid var(--line);color:var(--dim)}
 #smokeTag{top:50px;background:rgba(200,200,205,.16);border:1px solid rgba(220,220,225,.4);color:#e6e6ea}
@@ -42,7 +44,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 #mapWrap{left:16px;bottom:30px;padding:6px;line-height:0}#map{position:static;display:block;width:200px;height:auto;border-radius:6px;cursor:default}
 #credit{position:fixed;right:16px;bottom:8px;margin:0;font-size:11px;color:rgba(230,235,245,.8);text-shadow:0 1px 2px #000}#credit a{color:inherit}
 [hidden]{display:none!important}
-@media(max-width:640px){#pauseBtn{bottom:auto;top:130px;right:8px}#mapWrap{display:none!important}#hud{bottom:auto;top:96px;font-size:11px}header{max-width:calc(100% - 32px);padding:8px 12px}header p{display:none}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
+@media(max-width:640px){#pauseBtn{bottom:auto;top:130px;right:8px}#missileBtn{bottom:auto;top:174px;right:8px}#mapWrap{display:none!important}#hud{bottom:auto;top:96px;font-size:11px}header{max-width:calc(100% - 32px);padding:8px 12px}header p{display:none}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
 </style>
 </head>
 <body>
@@ -97,11 +99,13 @@ header p{margin:0;color:var(--dim);font-size:12px}
  <label class="chk"><input type="checkbox" id="shake" checked><span data-en="Camera shake">画面の揺れ</span></label>
  <label class="chk"><input type="checkbox" id="slow"><span data-en="Slow motion (S)">スロー再生（S）</span></label>
  <label class="chk"><input type="checkbox" id="hazeOn" checked><span data-en="Haze inside smoke">煙の中で視界をかすませる</span></label>
- <p class="keys" data-en="Click / tap: explode ahead　1–3: type　S: slow motion　C: view　P: pause">クリック・タップ：前方で爆発　1〜3：種類　S：スロー　C：視点切り替え　P：ポーズ</p>
+ <p class="keys" data-en="Click / tap: explode ahead　1–3: type　M: missile　S: slow motion　C: view　P: pause">クリック・タップ：前方で爆発　1〜3：種類　M：ミサイル　S：スロー　C：視点切り替え　P：ポーズ</p>
 </details>
 <div id="slowTag" class="tag" hidden>SLOW ×0.2</div>
 <div id="pauseTag" class="tag" hidden data-en="PAUSED">一時停止中</div>
 <button id="pauseBtn" class="g" type="button" aria-pressed="false" data-en="❚❚ Pause (P)">❚❚ ポーズ（P）</button>
+<button id="missileBtn" class="g" type="button" data-en="Missile (M)">ミサイル（M）</button>
+<div id="lock" hidden></div>
 <div id="smokeTag" class="tag" hidden data-en="IN SMOKE">煙の中</div>
 <div id="boss" hidden><i id="bossBar"></i></div>
 <div id="stats"></div>
@@ -467,6 +471,7 @@ addEventListener('keydown',e=>{
  const k={Digit1:'small',Digit2:'large',Digit3:'chain'}[e.code];if(k){opt.type=k;press($('types'),'t',k)}
  if(e.code==='KeyS')setSlow(!opt.slow);
  if(e.code==='KeyP')setPause(!paused);
+ if(e.code==='KeyM')fireMissile(true);
  if(e.code==='KeyC'){opt.view=opt.view==='chase'?'cockpit':'chase';press($('views'),'v',opt.view)}
 });
 
@@ -921,6 +926,149 @@ function updateBossShots(dt){
   if(b.y<heightAt(b.x,b.z)){explode(b.x,heightAt(b.x,b.z)+1,b.z,.5,'fire');bossShots.splice(i,1);continue}
   if(b.age>3)bossShots.splice(i,1)}
 }
+/* ---------- 対空砲陣地：谷底から撃ち上げてくる。自機はミサイルで壊す ---------- */
+// light：連装の機関砲（曳光弾を連射）、heavy：長い砲身の高射砲（自機の近くで炸裂する砲弾）
+const aaSites=[],aaRounds=[],missiles=[];
+let aaT=4,missileT=0;
+const MISSILE_MAX=6,MISSILE_RELOAD=2.5;
+let missileAmmo=MISSILE_MAX,missileReload=0,missileSide=1;
+const aaOlive=new THREE.MeshStandardMaterial({color:'#5d6248',roughness:.8,metalness:.25});
+const aaDark=new THREE.MeshStandardMaterial({color:'#2b2d27',roughness:.6,metalness:.6});
+const aaSand=new THREE.MeshStandardMaterial({color:'#8a7d5e',roughness:1,metalness:0});
+function aaModel(heavy){
+ const g=new THREE.Group(),M=(geo,m,x,y,z,p=g)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);p.add(o);return o};
+ // 土のうの輪と床
+ const ring=M(new THREE.TorusGeometry(4.2,1,6,18),aaSand,0,.6,0);ring.rotation.x=Math.PI/2;ring.scale.z=.8;
+ M(new THREE.CylinderGeometry(3.6,3.8,.5,18),aaSand,0,.25,0);
+ // 旋回する台
+ const yaw=new THREE.Group();yaw.position.y=.5;g.add(yaw);
+ M(new THREE.CylinderGeometry(1.4,1.7,1,12),aaOlive,0,.5,0,yaw);
+ M(new THREE.BoxGeometry(2.8,1.6,.25),aaOlive,0,1.6,-.6,yaw);// 防盾
+ for(const s of[-1,1])M(new THREE.BoxGeometry(.3,1.8,1.2),aaOlive,s*1.1,1.6,0,yaw);
+ // 上下に振れる砲
+ const pitch=new THREE.Group();pitch.position.y=1.9;yaw.add(pitch);
+ M(new THREE.BoxGeometry(1.6,.9,1.8),aaOlive,0,0,.2,pitch);
+ const L=heavy?7:4.2;
+ for(const x of heavy?[0]:[-.45,.45]){const b=M(new THREE.CylinderGeometry(heavy?.22:.12,heavy?.26:.14,L,10),aaDark,x,0,L/2+.8,pitch);b.rotation.x=Math.PI/2;
+  if(!heavy){const fl=M(new THREE.CylinderGeometry(.2,.16,.6,8),aaDark,x,0,L+.9,pitch);fl.rotation.x=Math.PI/2}}// 機関砲の消炎器
+ if(heavy){const br=M(new THREE.CylinderGeometry(.4,.4,1.4,10),aaDark,0,0,1.3,pitch);br.rotation.x=Math.PI/2}
+ // 弾薬箱
+ for(const [x,z] of[[2.4,1.6],[-2.6,1.2],[2,-2.2]])M(new THREE.BoxGeometry(1,.6,.7),aaOlive,x,.8,z).rotation.y=rand(0,3);
+ g.scale.setScalar(1.6);
+ g.userData={yaw,pitch,muzzle:L+1,heavy};
+ return g;
+}
+// 谷底（航路の左右で一番低い所）に陣地を置く
+function spawnAA(){
+ const s=player.s+rand(1300,1700),f=frameAt(s);let best=null,bh=1e9;
+ for(let ox=-170;ox<=170;ox+=17){const x=f.p.x+f.R.x*ox,z=f.p.z+f.R.z*ox,h=heightAt(x,z);if(h<bh){bh=h;best=[x,z]}}
+ const heavy=Math.random()<.35,obj=aaModel(heavy);obj.position.set(best[0],bh-.3,best[1]);obj.rotation.y=rand(0,7);scene.add(obj);
+ aaSites.push({obj,s,heavy,pos:new V3(best[0],bh+3,best[1]),hp:1,dead:0,cd:rand(.5,1.5),burst:0,smk:0,locked:0});
+}
+// 高射砲の炸裂：黒い煙の玉と火花
+function flak(x,y,z){
+ add({kind:'flash',x,y,z,life:.1,size:12,pal:'fire'});
+ if(opt.layers.sparks)for(let i=0;i<12;i++){const d=randDir(),sp=rand(40,90);add({kind:'spark',x,y,z,vx:d[0]*sp,vy:d[1]*sp,vz:d[2]*sp,drag:3,life:rand(.2,.45),w:.2,pal:'fire'})}
+ if(opt.layers.smoke)for(let i=0;i<4;i++){const d=randDir();add({kind:'smoke',x:x+d[0]*2,y:y+d[1]*2,z:z+d[2]*2,vx:d[0]*4,vy:d[1]*4,vz:d[2]*4,drag:2,life:rand(3,5),r0:2,r1:rand(6,9),rot:rand(0,7),vr:rand(-.2,.2),tile:Math.random()*4|0,peak:.8})}
+ const d=Math.hypot(x-player.pos.x,y-player.pos.y,z-player.pos.z);if(opt.shake&&d<45)shake=Math.max(shake,.9*(1-d/45));
+}
+function updateAA(dt){
+ aaT-=dt;if(aaT<=0){spawnAA();aaT=enemies.some(e=>e.kind==='boss')?rand(8,12):rand(3.5,6)}
+ const vel=tmpB.copy(player.T).multiplyScalar(opt.speed);
+ for(let i=aaSites.length-1;i>=0;i--){const a=aaSites[i],O=a.obj,U=O.userData;
+  if(a.s<player.s-300){scene.remove(O);aaSites.splice(i,1);continue}
+  if(a.dead){a.dead+=dt;a.smk-=dt;// 壊れた陣地は燃えて煙を上げ続ける
+   if(a.smk<=0&&a.dead<14){a.smk=.12;const p=a.pos;
+    if(opt.layers.smoke)add({kind:'smoke',x:p.x+rand(-3,3),y:p.y,z:p.z+rand(-3,3),vx:rand(-1,1),vy:rand(5,8),vz:rand(-1,1),drag:.8,life:rand(4,6),r0:2,r1:rand(8,12),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.7});
+    if(opt.layers.fire&&a.dead<6)add({kind:'fire',x:p.x+rand(-2,2),y:p.y,z:p.z+rand(-2,2),vx:0,vy:rand(3,6),vz:0,drag:2,life:rand(.5,.9),r0:1.5,r1:rand(3,5),heat:1,rot:rand(0,7),vr:0,pal:'fire'})}
+   continue}
+  const dist=a.pos.distanceTo(player.pos),range=a.heavy?1900:950;
+  // 砲を自機の未来位置へ向ける
+  const spd=a.heavy?520:650,flight=dist/spd,aim=tmpA.copy(player.pos).addScaledVector(vel,flight);
+  const mz=U.pitch.getWorldPosition(new V3()),dx=aim.x-mz.x,dy=aim.y-mz.y,dz=aim.z-mz.z;
+  const wantYaw=Math.atan2(dx,dz)-O.rotation.y,wantPitch=-Math.atan2(dy,Math.hypot(dx,dz));
+  let d=wantYaw-U.yaw.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));U.yaw.rotation.y+=clamp(d,-dt*1.5,dt*1.5);
+  U.pitch.rotation.x+=clamp(wantPitch-U.pitch.rotation.x,-dt,dt);
+  if(dist>range||!opt.auto)continue;
+  a.cd-=dt;if(a.cd>0)continue;
+  O.updateMatrixWorld();
+  const dir=new V3(dx,dy,dz).normalize(),muz=U.pitch.localToWorld(new V3(a.heavy?0:(a.burst%2?.45:-.45),0,U.muzzle));
+  if(a.heavy){// 自機の近くを狙い、着いた所で炸裂させる（少しずらす）
+   const tgt=aim.clone().add(new V3(rand(-30,30),rand(-18,25),rand(-30,30))),fd=tgt.distanceTo(muz);
+   const v=tgt.sub(muz).normalize().multiplyScalar(spd);
+   aaRounds.push({x:muz.x,y:muz.y,z:muz.z,vx:v.x,vy:v.y,vz:v.z,age:0,fuse:fd/spd,heavy:1});
+   add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.15,size:10,pal:'fire'});
+   if(opt.layers.smoke)for(let k=0;k<3;k++)add({kind:'smoke',x:muz.x,y:muz.y,z:muz.z,vx:dir.x*rand(5,12),vy:dir.y*rand(5,12),vz:dir.z*rand(5,12),drag:1.5,life:rand(1.5,2.5),r0:1,r1:rand(3,5),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.45});
+   a.cd=rand(1.6,2.8);
+  }else{// 機関砲：6〜10発の連射、少しばらつかせる
+   const sp=.018;const v=dir.clone().add(new V3(rand(-sp,sp),rand(-sp,sp),rand(-sp,sp))).normalize().multiplyScalar(spd);
+   aaRounds.push({x:muz.x,y:muz.y,z:muz.z,vx:v.x,vy:v.y,vz:v.z,age:0,fuse:2.6,heavy:0});
+   add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.05,size:4,pal:'fire'});
+   a.burst++;if(a.burst>=(a.n||(a.n=6+(Math.random()*5|0)))){a.burst=0;a.n=0;a.cd=rand(1,2)}else a.cd=.08;
+  }
+ }
+ for(let i=aaRounds.length-1;i>=0;i--){const r=aaRounds[i];r.age+=dt;r.vy-=(r.heavy?3:6)*dt;r.x+=r.vx*dt;r.y+=r.vy*dt;r.z+=r.vz*dt;
+  if(r.heavy&&r.age>=r.fuse){flak(r.x,r.y,r.z);aaRounds.splice(i,1);continue}
+  if(!r.heavy){const d=Math.hypot(r.x-player.pos.x,r.y-player.pos.y,r.z-player.pos.z);if(d<5){hitSpark(r.x,r.y,r.z,'fire');if(opt.shake)shake=Math.max(shake,.4);aaRounds.splice(i,1);continue}}
+  if(r.age>r.fuse)aaRounds.splice(i,1)}
+}
+/* ---------- ミサイル：下の翼の付け根から落として点火し、目標へ曲がっていく ---------- */
+const msBody=new THREE.CylinderGeometry(.14,.14,2.2,8).rotateX(Math.PI/2),msNose=new THREE.ConeGeometry(.14,.5,8).rotateX(Math.PI/2).translate(0,0,1.35),msFin=new THREE.BoxGeometry(.7,.04,.35).translate(0,0,-.85);
+const msMat=new THREE.MeshStandardMaterial({color:'#e8e8e4',roughness:.5,metalness:.3}),msRed=new THREE.MeshStandardMaterial({color:'#b8241c',roughness:.5});
+function missileModel(){const g=new THREE.Group();g.add(new THREE.Mesh(msBody,msMat));g.add(new THREE.Mesh(msNose,msRed));for(let k=0;k<4;k++){const f=new THREE.Mesh(msFin,msMat);f.rotation.z=k*Math.PI/2+Math.PI/4;g.add(f)}return g}
+// 狙う物：まず生きている対空砲陣地（前方 2km 以内、近い順）、なければ前方の敵機・ボス
+function missileTarget(freshOnly){
+ let best=null,bd=1e9;
+ for(const a of aaSites){if(a.dead||(freshOnly&&a.locked))continue;const [,,la]=local(a.pos),d=a.pos.distanceTo(player.pos);if(la>120&&d<2000&&d<bd){bd=d;best=a}}
+ if(best||freshOnly)return best;
+ for(const e of enemies){const [lx,,la]=local(e.pos);if(la>60&&la<900){const d=la+Math.abs(lx)*2;if(d<bd){bd=d;best=e}}}
+ return best;
+}
+function fireMissile(manual){
+ if(!PATH||paused||missileAmmo<=0)return false;
+ const t=missileTarget(!manual);if(!t)return false;
+ missileAmmo--;if(missileReload<=0)missileReload=MISSILE_RELOAD;
+ missileSide=-missileSide;const O=player.obj;O.updateMatrixWorld();
+ const p=O.localToWorld(new V3(missileSide*1.6,-1.3,.3));
+ const v=player.T.clone().multiplyScalar(opt.speed).addScaledVector(player.U,-10).addScaledVector(player.R,missileSide*3);
+ const obj=missileModel();obj.position.copy(p);scene.add(obj);
+ if(t.dead!==undefined)t.locked++;
+ missiles.push({obj,pos:p,vel:v,age:0,target:t,smk:0});
+ return true;
+}
+function updateMissiles(dt){
+ if(missileAmmo<MISSILE_MAX){missileReload-=dt;if(missileReload<=0){missileAmmo++;missileReload=missileAmmo<MISSILE_MAX?MISSILE_RELOAD:0}}
+ missileT-=dt;
+ if(opt.auto&&missileT<=0&&missileAmmo>0){const t=missileTarget(true);if(t&&t.pos.distanceTo(player.pos)<750&&fireMissile(false))missileT=rand(1,1.8)}// 撃たれ始めてから反撃する
+ for(let i=missiles.length-1;i>=0;i--){const m=missiles[i];m.age+=dt;
+  const t=m.target,alive=t&&(t.dead!==undefined?!t.dead:enemies.includes(t));
+  if(m.age>.35){// 点火してから目標へ曲がり、加速する
+   const sp=Math.min(340,m.vel.length()+220*dt),dir=m.vel.clone().normalize();
+   if(alive){const want=t.pos.clone().sub(m.pos).normalize(),ang=Math.acos(clamp(dir.dot(want),-1,1));if(ang>1e-4)dir.lerp(want,Math.min(1,3.2*dt/ang)).normalize()}
+   m.vel.copy(dir).multiplyScalar(sp);
+   m.smk-=dt;if(m.smk<=0&&opt.layers.smoke){m.smk=.025;add({kind:'smoke',x:m.pos.x,y:m.pos.y,z:m.pos.z,vx:rand(-.5,.5),vy:rand(-.5,.5),vz:rand(-.5,.5),drag:1,life:rand(1.6,2.6),r0:.5,r1:rand(2.2,3.4),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.35})}
+  }else m.vel.y-=9.8*dt;
+  m.pos.addScaledVector(m.vel,dt);
+  m.obj.position.copy(m.pos);m.obj.lookAt(tmpA.copy(m.pos).add(m.vel));
+  let boom=false;
+  if(alive&&m.pos.distanceTo(t.pos)<(t.r?t.r+3:7)){boom=true;
+   if(t.dead!==undefined){t.dead=.001;t.obj.userData.yaw.visible=false;blast('large',t.pos.x,t.pos.y,t.pos.z,1,opt.pal)}
+   else{t.hp-=t.kind==='boss'?14:99;t.hit=.1;explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
+  else if(m.pos.y<heightAt(m.pos.x,m.pos.z)){boom=true;explode(m.pos.x,heightAt(m.pos.x,m.pos.z)+1,m.pos.z,.6,opt.pal)}
+  else if(m.age>9){boom=true;explode(m.pos.x,m.pos.y,m.pos.z,.4,opt.pal)}
+  if(boom){if(t&&t.locked)t.locked--;scene.remove(m.obj);missiles.splice(i,1)}
+ }
+}
+// 次のミサイルが狙う陣地に、赤いひし形の照準を重ねる
+const lockV=new V3();
+function drawLock(){
+ const el=$('lock'),t=PATH&&missileTarget(false);
+ if(!t||t.dead===undefined){el.hidden=true;return}
+ lockV.copy(t.pos).project(camera);
+ if(lockV.z>1||Math.abs(lockV.x)>1.1||Math.abs(lockV.y)>1.1){el.hidden=true;return}
+ el.hidden=false;el.style.left=((lockV.x+1)/2*innerWidth)+'px';el.style.top=((1-lockV.y)/2*innerHeight)+'px';
+ el.classList.toggle('on',t.locked>0);
+}
 function updateDemo(dt){
  player.fire-=dt;spawnT-=dt;bossT-=dt;
  const boss=enemies.find(e=>e.kind==='boss');
@@ -946,6 +1094,7 @@ function updateDemo(dt){
  }
  if(!enemies.some(e=>e.kind==='boss'))$('boss').hidden=true;
  updateBossShots(dt);
+ updateAA(dt);updateMissiles(dt);
  // 狙う敵：前方で一番近いもの
  let target=null,best=1e9;
  for(const e of enemies){const [lx,,la]=local(e.pos);if(la>25&&la<620){const d=la+Math.abs(lx)*2;if(d<best){best=d;target=e}}}
@@ -1074,6 +1223,10 @@ function build(){
  // ボスの排気と砲弾
  for(const e of enemies){if(e.kind!=='boss')continue;const O=e.obj;for(const q of O.userData.engines){const b=O.localToWorld(tmpV.copy(q)),f=.85+Math.random()*.25;pushGlow(b.x,b.y,b.z,3.4*f,0,1,.55,.25,.55,0);pushGlow(b.x,b.y,b.z,1.3,0,1,.9,.7,.8,0)}}
  for(const b of bossShots)pushStreak(b.x,b.y,b.z,b.x-b.vx*.03,b.y-b.vy*.03,b.z-b.vz*.03,.55,1,.55,.3,1);
+ // 対空砲の弾：機関砲は曳光弾の筋、高射砲の砲弾はかすかな光
+ for(const r of aaRounds){if(r.heavy)pushGlow(r.x,r.y,r.z,1.2,0,1,.7,.4,.5,0);else{pushStreak(r.x,r.y,r.z,r.x-r.vx*.045,r.y-r.vy*.045,r.z-r.vz*.045,.8,1,.62,.2,1);pushStreak(r.x,r.y,r.z,r.x-r.vx*.02,r.y-r.vy*.02,r.z-r.vz*.02,.3,1,.9,.6,1);pushGlow(r.x,r.y,r.z,2.2,0,1,.55,.2,.85,0)}}
+ // ミサイルの噴射炎
+ for(const m of missiles)if(m.age>.35){const d=tmpV.copy(m.vel).normalize(),x=m.pos.x-d.x*1.3,y=m.pos.y-d.y*1.3,z=m.pos.z-d.z*1.3,f=.8+Math.random()*.4;pushGlow(x,y,z,2.2*f,0,1,.6,.25,.9,0);pushGlow(x,y,z,.8,0,1,.95,.8,1,0)}
  // 曳光弾
  for(const b of bullets){
   if(b.tracer){// 曳光弾：太く長い赤橙の光の筋と、先端の光
@@ -1157,6 +1310,7 @@ function drawHud(dt){
  const leg=alt<200?tr('谷底を上流へ（欅平へ）','Up the gorge floor (to Keyakidaira)'):alt>500?tr('高い所を下流へ（宇奈月へ）','High down the valley (to Unazuki)'):tr('旋回中','Turning');
  const agl=player.pos.y-heightAt(player.pos.x,player.pos.z);
  $('hud').textContent=`${leg}　${tr('標高','Alt')} ${Math.round(player.pos.y).toLocaleString()} m · ${tr('対地','AGL')} ${Math.round(agl)} m · ${opt.speed} m/s`;
+ $('missileBtn').textContent=`${tr('ミサイル（M）','Missile (M)')} ${'●'.repeat(missileAmmo)}${'○'.repeat(MISSILE_MAX-missileAmmo)}`;$('missileBtn').disabled=missileAmmo<=0;
 }
 
 /* ---------- 起動：標高を読み込んでから飛び始める ---------- */
@@ -1166,10 +1320,11 @@ let paused=false;
 function setPause(v){paused=v;const b=$('pauseBtn');b.setAttribute('aria-pressed',String(v));
  b.textContent=v?tr('▶ 再開（P）','▶ Resume (P)'):tr('❚❚ ポーズ（P）','❚❚ Pause (P)');$('pauseTag').hidden=!v}
 $('pauseBtn').addEventListener('click',()=>setPause(!paused));
+$('missileBtn').addEventListener('click',()=>fireMissile(true));
 addEventListener('visibilitychange',()=>{if(document.hidden&&!paused&&PATH)setPause(true)});// 別のタブへ移ったら止めておく
 function frame(now){
  const real=Math.min(.05,(now-last)/1000);last=now;const dt=real*(opt.slow?.2:1);
- if(!paused){update(dt);updateCamera(real)}build();drawHud(real);
+ if(!paused){update(dt);updateCamera(real)}build();drawHud(real);drawLock();
  renderer.render(scene,camera);
  frames++;fpsT+=real;if(fpsT>=.5){fps=Math.round(frames/fpsT);frames=0;fpsT=0}
  $('stats').textContent=tr('粒子 ','particles ')+parts.length+' · '+fps+' fps';
