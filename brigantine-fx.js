@@ -110,12 +110,16 @@ function createDuelFX(THREE,scene,opt){
    add({kind:'smoke',x:p.x+d[0]*2,y:p.y+Math.abs(d[1])*2+1,z:p.z+d[2]*2,vx:d[0]*sp+vel.x*.3,vy:Math.abs(d[1])*sp+1.5,vz:d[2]*sp+vel.z*.3,drag:rand(1,1.5),life:rand(5,9),r0:rand(2.5,4),r1:rand(9,16),rot:rand(0,7),vr:rand(-.25,.25),tile:Math.random()*4|0,peak:rand(.6,.85),g0:.1,g1:.32,windK:1,delay:rand(.05,.3)})}
   for(let i=0;i<18;i++){const d=randDir(),sp=rand(3,16);add({kind:'ember',x:p.x,y:p.y,z:p.z,vx:d[0]*sp,vy:Math.abs(d[1])*sp+2,vz:d[2]*sp,drag:rand(.8,1.4),life:rand(1.2,2.8),r:rand(.25,.45),ph:rand(0,7),delay:rand(.05,.3)})}
  }
- // 着水：白い水柱と霧
+ // 着水：ほぼ真上に立つ細い水柱、根元の王冠、飛び散る水滴、残る霧
  function splash(p){
-  for(let i=0;i<22;i++){const a=rand(0,Math.PI*2),h=rand(7,15),o=rand(0,1.2);
-   add({kind:'spray',x:p.x+Math.cos(a)*o,y:p.y,z:p.z+Math.sin(a)*o,vx:Math.cos(a)*rand(.5,3),vy:h,vz:Math.sin(a)*rand(.5,3),drag:.4,life:rand(1.1,1.9),r0:rand(.5,.9),r1:rand(1.6,2.8),rot:rand(0,7),vr:rand(-1,1),tile:Math.random()*4|0,peak:rand(.6,.85)})}
-  for(let i=0;i<10;i++){const a=rand(0,Math.PI*2),sp=rand(2,5);
-   add({kind:'smoke',x:p.x,y:p.y+.5,z:p.z,vx:Math.cos(a)*sp,vy:rand(.5,2),vz:Math.sin(a)*sp,drag:1.5,life:rand(2,3.2),r0:1,r1:rand(3.5,6),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.4,g0:.98,g1:.95,windK:.6,delay:rand(.05,.25)})}
+  for(let i=0;i<56;i++){const a=rand(0,Math.PI*2),o=rand(0,.9),k=Math.random();
+   add({kind:'spray',x:p.x+Math.cos(a)*o,y:p.y,z:p.z+Math.sin(a)*o,vx:Math.cos(a)*rand(0,.5),vy:10+k*14,vz:Math.sin(a)*rand(0,.5),drag:.12,life:rand(2,3.2),r0:rand(.8,1.2),r1:rand(1.8,2.8)+k*.8,rot:rand(0,7),vr:rand(-1,1),tile:Math.random()*4|0,peak:1,delay:k*.12})}
+  for(let i=0;i<14;i++){const a=i/14*Math.PI*2+rand(-.2,.2),sp=rand(2.5,5);
+   add({kind:'spray',x:p.x+Math.cos(a)*.8,y:p.y,z:p.z+Math.sin(a)*.8,vx:Math.cos(a)*sp,vy:rand(3,6),vz:Math.sin(a)*sp,drag:.6,life:rand(.9,1.4),r0:.4,r1:rand(.9,1.4),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.75})}
+  for(let i=0;i<16;i++){const a=rand(0,Math.PI*2),sp=rand(.5,2.5);
+   add({kind:'spark',white:1,x:p.x,y:p.y+1,z:p.z,vx:Math.cos(a)*sp,vy:rand(12,24),vz:Math.sin(a)*sp,drag:.1,life:rand(1.4,2.4),w:.12})}
+  for(let i=0;i<8;i++){const a=rand(0,Math.PI*2),sp=rand(1,2.5);
+   add({kind:'smoke',x:p.x,y:p.y+rand(1,6),z:p.z,vx:Math.cos(a)*sp,vy:rand(.2,1),vz:Math.sin(a)*sp,drag:1.5,life:rand(2,3.2),r0:1,r1:rand(3,5),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.35,g0:.98,g1:.95,windK:.6,delay:rand(.3,.8)})}
  }
  // 炎上：毎フレーム呼ぶ。炎と、風下へ流れる黒煙の柱
  const burnClock=new WeakMap();
@@ -173,18 +177,18 @@ function createDuelFX(THREE,scene,opt){
     case'flash':glow(p.x,p.y,p.z,p.size*(.5+t*.9),0,fireAt(.02),Math.pow(1-t,2),3);break;
     case'ring':{const r=p.r0+(p.r1-p.r0)*easeOutCubic(t);glow(p.x,p.y,p.z,r*2,0,fireAt(.15),Math.pow(1-t,1.5)*.6,1);break}
     case'ember':glow(p.x,p.y,p.z,p.r*4,0,fireAt(.3),(1-t)*(.6+.4*Math.sin(p.age*25+p.ph)),0);break;
-    case'spark':{if(streakSys.n>=streakSys.cap)break;const c=fireAt(t*.6),n=streakSys.n++;K.iPos.set([p.x,p.y,p.z],n*3);K.iTail.set([p.x-p.vx*.03,p.y-p.vy*.03,p.z-p.vz*.03],n*3);K.iWidth[n]=p.w*(1-t*.5);K.iColor.set([c[0],c[1],c[2],1-t],n*4);break}
+    case'spark':{if(streakSys.n>=streakSys.cap)break;const c=p.white?[.75,.82,.9]:fireAt(t*.6),n=streakSys.n++;K.iPos.set([p.x,p.y,p.z],n*3);K.iTail.set([p.x-p.vx*.03,p.y-p.vy*.03,p.z-p.vz*.03],n*3);K.iWidth[n]=p.w*(1-t*.5);K.iColor.set([c[0],c[1],c[2],(1-t)*(p.white?.6:1)],n*4);break}
     case'smoke':case'spray':{
-     const r=p.r0+(p.r1-p.r0)*easeOutCubic(t),a=p.kind==='spray'?Math.min(1,t/.05)*Math.pow(1-t,1.6)*p.peak:Math.min(1,t/.06)*Math.pow(1-t,1.3)*p.peak;
+     const r=p.r0+(p.r1-p.r0)*easeOutCubic(t),a=p.kind==='spray'?Math.min(1,t/.04)*(1-Math.pow(t,2.5))*p.peak:Math.min(1,t/.06)*Math.pow(1-t,1.3)*p.peak;
      smokes.push({p,r,a,t,d:(p.x-cx)*camFwd.x+(p.y-cy)*camFwd.y+(p.z-cz)*camFwd.z});break}
    }
   }
   smokes.sort((a,b)=>b.d-a.d);
   for(const s of smokes){
    if(smokeSys.n>=smokeSys.cap)break;
-   const p=s.p,n=smokeSys.n++,g=p.kind==='spray'?1:p.g0+(p.g1-p.g0)*Math.min(1,s.t*1.6);
+   const p=s.p,n=smokeSys.n++,g=p.kind==='spray'?1.3:p.g0+(p.g1-p.g0)*Math.min(1,s.t*1.6);
    S.iPos[n*3]=p.x;S.iPos[n*3+1]=p.y;S.iPos[n*3+2]=p.z;S.iSize[n]=s.r*2.6;S.iRot[n]=p.rot;
-   S.iColor[n*4]=g;S.iColor[n*4+1]=g;S.iColor[n*4+2]=p.kind==='spray'?1.02*g:g*.98;S.iColor[n*4+3]=s.a;S.iTile[n]=p.tile;
+   S.iColor[n*4]=g;S.iColor[n*4+1]=g;S.iColor[n*4+2]=p.kind==='spray'?1.06*g:g*.98;S.iColor[n*4+3]=s.a;S.iTile[n]=p.tile;
   }
   finish(glowSys);finish(smokeSys);finish(streakSys);
   for(let i=0;i<4;i++){const l=i<3?lights[i].l:steady.l;lightU.uLP.value[i].copy(l.position);const k=l.intensity*.3;lightU.uLC.value[i].set(l.color.r*k,l.color.g*k,l.color.b*k)}
