@@ -39,6 +39,7 @@ dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:8px 0}
 dl div{display:flex;flex-direction:column}
 dt{font-size:12px;color:var(--dim)}
 dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
+#mode{font-size:13px;font-weight:700;color:var(--acc);margin:0 0 6px}
 #trim{font-size:13px;padding:5px 9px;border-radius:8px;background:rgba(255,255,255,.08);margin-bottom:8px}
 #trim.ok{background:rgba(95,227,194,.18)}#trim.bad{background:rgba(255,106,43,.25)}
 .bar{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-top:5px}
@@ -87,10 +88,12 @@ dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
   <button data-p="storm">荒天</button>
  </div>
  <div id="sliders"></div>
+ <label class="chk"><input type="checkbox" id="pilot" checked> 自動操縦（ブイを自動で周回）</label>
+ <label class="chk"><input type="checkbox" id="engine" checked> 風が弱い・止まったらエンジンを使う</label>
  <label class="chk"><input type="checkbox" id="auto"> 自動トリム（帆を自動で調整）</label>
  <label class="chk"><input type="checkbox" id="follow" checked> カメラを船の向きに追従</label>
  <button id="reset">スタート地点に戻る</button>
- <p class="keys">← → / A D：舵　↑ ↓ / W S：シートを引く・出す<br>ドラッグ：視点　ホイール・ピンチ：ズーム</p>
+ <p class="keys">自動操縦中に舵やシートを操作すると手動に切り替わります。<br>← → / A D：舵　↑ ↓ / W S：シートを引く・出す<br>ドラッグ：視点　ホイール・ピンチ：ズーム</p>
 </aside>
 <section id="inst" class="g">
  <div class="big"><b id="sog">0.0</b><span>kt<br>対地速度</span></div>
@@ -100,6 +103,7 @@ dd{margin:0;font:600 19px/1.15 "Barlow Condensed",sans-serif}
   <div><dt>対水速度</dt><dd id="stw">—</dd></div>
   <div><dt>ヒール</dt><dd id="heel">—</dd></div>
  </dl>
+ <div id="mode">自動操縦</div>
  <div id="trim">帆：—</div>
  <div class="bar">シート<i><s id="sheetBar"></s></i></div>
  <div class="bar">舵<i class="mid"><s id="rudBar"></s></i></div>
@@ -250,6 +254,9 @@ box(0.12,1.3,1.0,mStd('#2a2f35'),0,-1.05,0.15);
 const rudder=new THREE.Group();rudder.position.set(0,0.1,3.72);tilt.add(rudder);
 box(0.06,1.15,0.45,mStd('#f4f1e9',.4),0,-0.55,0.2,rudder);
 box(0.06,0.06,1.3,mStd('#8a5a33',.7),0,0.85,-0.55,rudder);
+const prop=new THREE.Group();prop.position.set(0,-0.62,3.15);tilt.add(prop);
+{const brass=mStd('#c9a23a',.35);for(let i=0;i<3;i++){const b=box(0.05,0.32,0.06,brass,0,0.16,0,prop);b.position.set(Math.sin(i*2.094)*0.16,Math.cos(i*2.094)*0.16,0);b.rotation.set(0.5,0,-i*2.094)}
+ const sh=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,1.0,6),mStd('#8b9096',.3));sh.rotation.x=1.45;sh.position.set(0,-0.52,2.65);tilt.add(sh)}
 const mastZ=-1.0;
 {const m=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.08,11,10),mStd('#c9ced3',.3));m.position.set(0,0.84+5.5,mastZ);tilt.add(m)}
 {const sp=[0,1.0,-3.9,0,11.6,mastZ, 0,11.6,mastZ,0,0.9,3.95, 0,11.2,mastZ,1.25,0.85,-0.6, 0,11.2,mastZ,-1.25,0.85,-0.6];
@@ -314,7 +321,7 @@ streaks.frustumCulled=false;scene.add(streaks);
 const MASS=1800,IZZ=5200,IXX=4200,SAIL_A=24,RHO=1.2,H_CE=4.6,RM=MASS*G*1.05;
 const B={};
 function resetBoat(){Object.assign(B,{x:0,z:60,vx:0,vz:0,psi:80*D2R,r:0,delta:0.45,phi:0,phiV:0,steer:0,sheet:0.45,
- hy:0,pitch:0,roll:0,u:0,awa:0,aws:0,alpha:0,dfree:0,luff:0,next:0,lapT:0});}
+ hy:0,pitch:0,roll:0,eng:0,engOn:false,engT:0,side:0,tackT:0,Ff:0,prop:0,u:0,awa:0,aws:0,alpha:0,dfree:0,luff:0,next:0,lapT:0});}
 resetBoat();
 let best=null;
 const keys={left:false,right:false,in:false,out:false};
@@ -333,7 +340,7 @@ function step(dt,t){
  const ax=W[0]-B.vx,az=W[1]-B.vz,Af=ax*fx+az*fz,As=ax*sx+az*sz,aws=Math.hypot(Af,As);
  // 帆：ブームは風見鶏のように風下へ。シートの長さで角度が制限される
  const dfree=aws>0.05?Math.atan2(As,-Af):B.delta;
- if(autoTrim)B.sheet+=(clamp(Math.abs(dfree)-0.33,0.08,1.45)-B.sheet)*Math.min(1,dt*2);
+ if(autoTrim||pilotOn)B.sheet+=(clamp(Math.abs(dfree)-0.33,0.08,1.45)-B.sheet)*Math.min(1,dt*2);
  const target=clamp(dfree,-B.sheet,B.sheet);
  B.delta+=(target-B.delta)*Math.min(1,dt*3.5);
  let Ff=0,Fs=0,sinA=0,cosA=1;
@@ -354,15 +361,29 @@ function step(dt,t){
  const Hs=-(300*vl+900*vl*Math.abs(vl)+950*au*vl);
  // 波の斜面を滑り降りる力
  const e=0.6,gx=(heightAt(B.x+e,B.z,t)-heightAt(B.x-e,B.z,t))/(2*e),gz=(heightAt(B.x,B.z+e,t)-heightAt(B.x,B.z-e,t))/(2*e);
- const Fx=fx*(Ff+Hf)+sx*(Fs+Hs)-MASS*G*gx*0.3,Fz=fz*(Ff+Hf)+sz*(Fs+Hs)-MASS*G*gz*0.3;
+ const Fe=750*B.eng;
+ const Fx=fx*(Fe+Ff+Hf)+sx*(Fs+Hs)-MASS*G*gx*0.3,Fz=fz*(Fe+Ff+Hf)+sz*(Fs+Hs)-MASS*G*gz*0.3;
  B.vx+=Fx/MASS*dt;B.vz+=Fz/MASS*dt;B.x+=B.vx*dt;B.z+=B.vz*dt;
  // 舵と回頭
  const rud=B.steer*0.6;
- const tq=800*Math.sin(rud)*u*au+180*B.steer-0.35*Fs*(1+1.5*Math.abs(Math.sin(B.phi)))-(2600+2300*au)*B.r-9000*B.r*Math.abs(B.r);
+ const tq=800*Math.sin(rud)*u*au+1500*Math.sin(rud)*B.eng+180*B.steer-0.35*Fs*(1+1.5*Math.abs(Math.sin(B.phi)))-(2600+2300*au)*B.r-9000*B.r*Math.abs(B.r);
  B.r+=tq/IZZ*dt;B.psi=wrap(B.psi+B.r*dt);
  Object.assign(B,{u,aws,dfree,alpha,awa:Math.atan2(-As,-Af),luff:Math.abs(dfree)<=B.sheet+0.02&&aws>0.8?1:clamp(1-alpha/0.12,0,1),Ff,Fs});
 }
-let autoTrim=false;
+let autoTrim=false,pilotOn=true;
+/* 自動操縦：次のブイへ。真上の風上にあるときは左右にタックしながら上る */
+const NOGO=50*D2R;
+function autopilot(dt){
+ const m=MARKS[B.next],brg=Math.atan2(m.x-B.x,-(m.z-B.z)),wd=S.windDir*D2R,r=wrap(brg-wd);
+ B.tackT+=dt;let want;
+ if(Math.abs(r)>=NOGO||(B.engOn&&S.wind<5)){want=brg;B.side=0}
+ else{
+  if(!B.side)B.side=r>=0?1:-1;
+  if(B.tackT>40&&r*B.side<-0.05){B.side=-B.side;B.tackT=0;toast('タック：風上へジグザグに上ります')}
+  want=wd+B.side*NOGO;
+ }
+ return clamp(wrap(want-B.psi)*2.5-B.r*2,-1,1);
+}
 $('auto').addEventListener('change',e=>autoTrim=e.target.checked);
 $('reset').addEventListener('click',()=>{resetBoat();toast('スタート地点に戻りました')});
 
@@ -425,6 +446,7 @@ function hud(env){
  $('heel').textContent=Math.abs(B.phi/D2R).toFixed(0)+'°';
  $('sheetBar').style.width=(B.sheet/1.45*100)+'%';
  $('rudBar').style.left=(50+Math.min(0,B.steer)*50)+'%';$('rudBar').style.width=(Math.abs(B.steer)*50)+'%';
+ $('mode').textContent=(pilotOn?'自動操縦':'手動')+'・'+(B.engOn?'機走（エンジン）':'帆走')+' → ブイ'+(B.next+1)+(B.lapT?'　'+fmtT(simT-B.lapT):'');
  const el=$('trim');let msg,cl='';
  const aa=Math.abs(awa);
  if(B.aws<0.8){msg='帆：風がほとんどない'}
@@ -432,6 +454,7 @@ function hud(env){
  else if(Math.abs(B.dfree)<=B.sheet+0.02){msg='帆：シバー（バタつき）。シートを引く';cl='bad'}
  else if(B.alpha>0.6&&aa<115){msg='帆：引きすぎ。シートを出す';cl='bad'}
  else {msg='帆：よく風を受けている';cl='ok'}
+ if(B.engOn){msg='帆：エンジンで航行中';cl=''}
  if(Math.abs(B.phi)>0.6){msg='傾きすぎ！シートを出して力を逃がす';cl='bad'}
  el.textContent=msg;el.className=cl;
  drawMap(env);
@@ -446,9 +469,20 @@ function frame(now){
  const dt=Math.min(0.05,(now-last)/1000);last=now;simT+=dt;
  const t=simT,env=updateEnv(t);
  // 操作
- const st=(keys.right?1:0)-(keys.left?1:0);
- B.steer+=clamp(st-B.steer,-dt*(st?2.2:1.8),dt*(st?2.2:1.8));
- if(!autoTrim){if(keys.in)B.sheet-=dt*0.6;if(keys.out)B.sheet+=dt*0.6}
+ let st=(keys.right?1:0)-(keys.left?1:0);
+ pilotOn=$('pilot').checked;
+ if(pilotOn&&(st||keys.in||keys.out)){$('pilot').checked=pilotOn=false;toast('手動操縦に切り替えました')}
+ if(pilotOn)st=autopilot(dt);
+ B.steer+=clamp(st-B.steer,-dt*2.2,dt*2.2);
+ // 補助エンジン：船が止まりかけ、帆の推進力が足りないときにかける
+ if($('engine').checked){
+  // 止まりかけ（5秒）か微風なら始動。真の風が帆走できる角度・強さに戻って8秒たてば停止
+  const sailable=env.ws>5*KT&&Math.abs(wrap(env.wd-B.psi))>40*D2R;
+  if(!B.engOn){B.engT=(B.u<0.8||env.ws<3*KT)?B.engT+dt:0;if(B.engT>5){B.engOn=true;B.engT=0;toast('推進力が足りないのでエンジン始動')}}
+  else{B.engT=sailable?B.engT+dt:0;if(B.engT>8){B.engOn=false;B.engT=0;toast('風を受けられるので帆走に戻ります')}}
+ }else B.engOn=false;
+ B.eng+=((B.engOn?1:0)-B.eng)*Math.min(1,dt*1.5);
+ if(!autoTrim&&!pilotOn){if(keys.in)B.sheet-=dt*0.6;if(keys.out)B.sheet+=dt*0.6}
  B.sheet=clamp(B.sheet,0.08,1.45);
  const n=Math.ceil(dt/0.008);for(let i=0;i<n;i++)step(dt/n,t);
  // 波による姿勢
@@ -461,6 +495,7 @@ function frame(now){
  boat.position.set(B.x,B.hy-0.05,B.z);boat.rotation.y=-B.psi;
  tilt.rotation.set(B.pitch,0,B.roll-B.phi,'XZY');
  rudder.rotation.y=B.steer*0.6;
+ B.prop+=B.eng*dt*45;prop.rotation.z=B.prop;
  boom.rotation.y=B.delta;
  const side=Math.sign(B.delta)||1,press=clamp(B.aws/6,0.25,1);
  const flut=B.luff;
@@ -478,7 +513,7 @@ function frame(now){
  }
  // 航跡
  wakeT+=dt;const spd=Math.abs(B.u);
- if(wakeT>0.05&&spd>0.3){wakeT=0;for(const sd of[-1,1]){const i=wakeI;wakeI=(wakeI+1)%WN;
+ if(wakeT>0.05&&(spd>0.3||B.eng>0.3)){wakeT=0;for(const sd of[-1,1]){const i=wakeI;wakeI=(wakeI+1)%WN;
   wakeP[i*3]=B.x-fx*3.9+sx*0.5*sd;wakeP[i*3+2]=B.z-fz*3.9+sz*0.5*sd;wakeAge[i]=1-clamp(spd/3,0.2,1);
   wakeV[i*2]=sx*sd*0.5;wakeV[i*2+1]=sz*sd*0.5}}
  for(let i=0;i<WN;i++){if(wakeAge[i]>=1)continue;wakeAge[i]=Math.min(1,wakeAge[i]+dt/14);
