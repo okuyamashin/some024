@@ -146,6 +146,7 @@ index.html               トップ。brigantine.html へ移動する入口と、
 brigantine.html          Salt & Gunpowder（砲撃決闘）本体
 brigantine-audio.js      決闘のサウンド（Web Audio で合成）
 brigantine-materials.js  船体・甲板・帆の質感（テクスチャと帆の紋章）
+brigantine-fx.js         決闘の爆発・砲煙・炎上の黒煙・水しぶき（3D 爆発ラボの描き方を移植）
 lang.js                  表示言語の切り替え（日本語／英語）
 explosion2d.html         2D 爆発ラボ
 explosion3d.html         3D 爆発ラボ

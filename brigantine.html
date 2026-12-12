@@ -129,6 +129,7 @@ body.thumbnail #spyglass::after{left:75%;width:520px;height:520px;border-color:r
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="brigantine-audio.js"></script>
 <script src="brigantine-materials.js"></script>
+<script src="brigantine-fx.js"></script>
 <script>
 {
 // lang.js が読めなかったとき（ファイル単体で開いたときなど）は日本語のまま動かす
@@ -394,9 +395,11 @@ for(const tt of[0.36,0.46,0.56])for(const sd of[1,-1]){
 
 /* ---------- 決闘：自動航行と船体に固定された砲 ---------- */
 const shots=[],effects=[],pending=[];
+// 爆発・煙・水しぶき（brigantine-fx.js）。風下へ流す向き＝風が吹いていく方角
+const fx=createDuelFX(THREE,scene,{waterAt:(x,z)=>heightAt(x,z,simT),sunDir:SUN});
+const fxWind=new THREE.Vector3(-Math.sin(S.windDir*D2R),0,Math.cos(S.windDir*D2R)).multiplyScalar(6);
 const ballGeo=new THREE.SphereGeometry(.42,20,16),ballMat=new THREE.MeshStandardMaterial({color:'#490f14',roughness:.6,metalness:.35});
 const trailMat=new THREE.LineBasicMaterial({color:'#f4d59b',transparent:true,opacity:.65,depthWrite:false});
-const puffGeo=new THREE.SphereGeometry(1,10,8);
 const gunWood=mStd('#67432b'),gunIron=mStd('#24282b',.48,.7);
 function armShip(root){
  const guns=[];
@@ -433,7 +436,7 @@ function finishIntro(){if(paused)return;introElapsed=INTRO_DURATION;viewDistance
 
 function resetDuel(){
  const wasPaused=paused;paused=false;if(wasPaused)startAudio();
- audio.reset();introElapsed=0;
+ audio.reset();fx.reset();introElapsed=0;
  for(const x of shots){scene.remove(x.mesh,x.trail);x.trail.geometry.dispose()}for(const x of effects){scene.remove(x.mesh);x.mesh.material.dispose()}
  shots.length=effects.length=pending.length=0;foamAge.fill(1);duelTime=0;finished=false;firstHit=null;enemyWait=10;
  for(const s of ships){if(s.damage){s.tilt.remove(s.damage.fire);s.damage.fire.traverse(o=>{if(o.material)o.material.dispose()})}s.root.visible=true;Object.assign(s,{theta:-.65+s.offset,x:0,z:0,vx:0,vz:0,psi:0,hy:0,pitch:0,roll:0,kick:0,kickV:0,port:0,starboard:0,hits:0,fired:0,pass:1,damage:null});for(const g of s.guns){g.mount.rotation.y=0;g.barrel.rotation.z=0}}
@@ -530,9 +533,6 @@ function salvo(index){
  guns.forEach((gun,i)=>pending.push({at:simT+i*SHOT_DELAY,index,gun}));
  if(!index)$('shotLog').textContent=tr((f.side===1?'右舷':'左舷')+'2門、時間差射撃。',(f.side===1?'Starboard':'Port')+' guns fire in turn.');
 }
-function puff(position,color,size,lifetime,velocity=new THREE.Vector3()){
- const mesh=new THREE.Mesh(puffGeo,new THREE.MeshBasicMaterial({color,transparent:true,opacity:.75,depthWrite:false}));mesh.position.copy(position);mesh.scale.setScalar(size);scene.add(mesh);effects.push({mesh,age:0,lifetime,size,velocity});
-}
 function shotSpread(range){
  // The encounter closes from roughly 96 m to 84 m; make waiting through that interval worthwhile.
  const t=clamp((range-84)/14,0,1),blend=t*t*(3-2*t);
@@ -551,7 +551,7 @@ function shoot(index,g){
  shots.push({mesh,trail,history:[origin.clone()],trailClock:0,velocity:direction.clone().multiplyScalar(GUN_SPEED).add(new THREE.Vector3(s.vx,0,s.vz)),index,age:0});
  // 3 kg round shot transfers momentum to a 150 t hull; roll impulse is amplified for readable play.
  s.kickV+=g.side*.095;s.vx-=direction.x*.0013;s.vz-=direction.z*.0013;
- puff(origin,'#ffbf55',.8,.13);puff(origin,'#bcb6a6',1.3,2.6,direction.clone().multiplyScalar(2));spatialSound('cannon',origin);
+ fx.muzzle(origin,direction,new THREE.Vector3(s.vx,0,s.vz));spatialSound('cannon',origin);
 }
 // Swept segment versus local hull box. This prevents fast cannonballs tunnelling through a ship.
 function hullEntry(a,b){
@@ -567,20 +567,15 @@ function sinkPose(damage,time){
  const progress=clamp((time-damage.at)/SINK_DURATION,0,1),tilt=1-Math.exp(-progress*5);
  return{progress,depth:3*progress+48*Math.pow(progress,2.2),pitch:clamp(damage.local.z/14.5,-1,1)*.85*tilt,roll:-clamp(damage.local.x/3.8,-1,1)*.62*tilt};
 }
-const flameGeometry=new THREE.ConeGeometry(.65,3.2,7,1,true);
 function recordHit(index,position){
  const s=ships[index];if(s.hits)return;s.hits=1;
  const local=s.tilt.worldToLocal(position.clone()),t=clamp((local.z-BOW)/LEN,.05,.95);
  const deck=new THREE.Vector3(clamp(local.x,-bAt(t)*.8,bAt(t)*.8),deckAt(t)+.25,clamp(local.z,-13.5,13.5));
  const fire=new THREE.Group();fire.position.copy(deck);s.tilt.add(fire);
- for(let i=0;i<7;i++){
-  const flame=new THREE.Mesh(flameGeometry,new THREE.MeshBasicMaterial({color:i%2?'#ffd477':'#ff681b',transparent:true,opacity:.85,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
-  flame.position.set(Math.sin(i*2.4)*1.2,1.3,Math.cos(i*2.4)*1.2);fire.add(flame);
- }
- const light=new THREE.PointLight('#ff832c',2.5,20);light.position.y=2;fire.add(light);
+ // 炎と黒煙は fx.burn が毎フレーム出す（fire は燃える位置の目印）
  s.damage={at:simT,local,deck,fire,emitter:0,bubbles:0};
  spatialSound('impact',position);
- puff(position,'#e7b477',2,1);puff(position,'#4a4540',2,3);
+ fx.impact(position,new THREE.Vector3(s.vx,0,s.vz));
  if(!firstHit){camDist=175;firstHit={at:simT};pending.length=0;$('shotLog').textContent=tr('命中！ 被弾した船が炎上・浸水しています。','Hit! The struck ship is burning and taking on water.')}
 }
 function updateDamage(dt){
@@ -590,9 +585,9 @@ function updateDamage(dt){
   d.fire.visible=above&&pose.progress<1;
   d.fire.children.forEach((o,i)=>{if(!o.isMesh)return;const flicker=1+Math.sin(simT*13+i*2.1)*.2+Math.sin(simT*23+i)*.12;o.scale.set(.8+flicker*.25,flicker*(1+pose.progress*.4),.8+flicker*.25);o.rotation.z=Math.sin(simT*6+i)*.15});
   d.emitter+=dt;
-  if(above&&d.emitter>.12){d.emitter=0;puff(anchor.clone().add(new THREE.Vector3(0,2,0)),'#302e2b',1.2+Math.random()*.8,4.5,new THREE.Vector3(-Math.sin(S.windDir*D2R)*1.3,3.5,Math.cos(S.windDir*D2R)*1.3))}
+  if(above&&pose.progress<1)fx.burn(s,anchor,dt,1-pose.progress*.5);
   d.bubbles+=dt;
-  if(!above&&pose.progress<1&&d.bubbles>.18){d.bubbles=0;const p=new THREE.Vector3(anchor.x+(Math.random()-.5)*5,water+.15,anchor.z+(Math.random()-.5)*5);puff(p,'#d9eef0',.6,1.2,new THREE.Vector3(0,.5,0))}
+  if(!above&&pose.progress<1&&d.bubbles>.18){d.bubbles=0;fx.bubbles(new THREE.Vector3(anchor.x+(Math.random()-.5)*5,water+.15,anchor.z+(Math.random()-.5)*5));}
  }
 }
 function updateCombat(dt){
@@ -607,7 +602,7 @@ function updateCombat(dt){
   const hitAt=target.root.visible?hullEntry(a,b):null;
   if(hitAt!==null){recordHit(1-shot.index,prev.lerp(shot.mesh.position,hitAt));remove=true}
   else if(shot.mesh.position.y<=heightAt(shot.mesh.position.x,shot.mesh.position.z,simT)){
-   const pos=shot.mesh.position.clone();spatialSound('splash',pos);pos.y=heightAt(pos.x,pos.z,simT);puff(pos,'#e1f2f5',.9,1.4,new THREE.Vector3(0,4,0));
+   const pos=shot.mesh.position.clone();spatialSound('splash',pos);pos.y=heightAt(pos.x,pos.z,simT);fx.splash(pos);
    if(!shot.index&&!firstHit)$('shotLog').textContent=tr('水柱。砲弾は海へ。','A splash. The shot fell into the sea.');remove=true;
   }else if(shot.age>8)remove=true;
   if(remove){scene.remove(shot.mesh,shot.trail);shot.trail.geometry.dispose();shots.splice(i,1)}
@@ -735,6 +730,7 @@ function frame(now){
  ocean.scale.set(intro.active?2:1,1,intro.active?2:1);
  sky.position.copy(camera.position);ocean.position.set(camera.position.x,0,camera.position.z);oceanMat.uniforms.uT.value=simT;oceanMat.uniforms.uAmp.value=waveAmp;
  audio.update(dt,{heave:(heightAt(ships[0].x,ships[0].z,simT+.1)-heightAt(ships[0].x,ships[0].z,simT))/.1,roll:ships[0].roll,sinking:!!ships[0].damage});
+ camera.updateMatrixWorld();fx.update(dt,camera,fxWind);
  renderer.render(scene,camera);hudT+=dt;if(hudT>.1){hudT=0;updateHUD()}
  requestAnimationFrame(frame);
 }
