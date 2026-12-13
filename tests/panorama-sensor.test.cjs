@@ -4,9 +4,9 @@ const fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../panorama-sensor.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 function setup(){
  let now=0;const elements={},listeners={};
- const context=vm.createContext({document:{querySelector:id=>elements[id]||(elements[id]={getContext:()=>null}),addEventListener(){}},window:{addEventListener:(name,fn)=>listeners[name]=fn},performance:{now:()=>now}});
+ const context=vm.createContext({document:{querySelector:id=>elements[id]||(elements[id]={value:'beta',getContext:()=>null}),addEventListener(){}},window:{addEventListener:(name,fn)=>listeners[name]=fn},performance:{now:()=>now}});
  vm.runInContext(source,context);vm.runInContext('sensor=true',context);
- return {listeners,read:s=>vm.runInContext(s,context),at:t=>{now=t;},step:t=>{now=t;vm.runInContext(`advance(${t})`,context);},motion:(r=0,up=[0,9.81,0])=>listeners.devicemotion({rotationRate:{alpha:0,beta:0,gamma:r},acceleration:{x:0,y:0,z:0},accelerationIncludingGravity:{x:up[0],y:up[1],z:up[2]}})};
+ return {elements,listeners,read:s=>vm.runInContext(s,context),at:t=>{now=t;},step:t=>{now=t;vm.runInContext(`advance(${t})`,context);},motion:(r=0,up=[0,9.81,0])=>listeners.devicemotion({rotationRate:{alpha:0,beta:r,gamma:0},acceleration:{x:0,y:0,z:0},accelerationIncludingGravity:{x:up[0],y:up[1],z:up[2]}})};
 }
 test('uses angular rate only and accelerates smoothly instead of matching heading',()=>{
  const s=setup();assert.equal(s.listeners.deviceorientation,undefined);s.motion(20);assert.equal(s.read('yaw'),0);
@@ -22,11 +22,11 @@ test('stopping decelerates and settles without continuing drift',()=>{
 });
 test('portrait yaw uses only device Y axis regardless of gravity, pitch or roll',()=>{
  const s=setup();s.motion(20);const portrait=s.read('targetSpeed');
- s.at(16);s.listeners.devicemotion({rotationRate:{alpha:300,beta:-200,gamma:20},accelerationIncludingGravity:{x:9.81,y:0,z:0}});
+ s.at(16);s.listeners.devicemotion({rotationRate:{alpha:300,beta:20,gamma:-200},accelerationIncludingGravity:{x:9.81,y:0,z:0}});
  assert.equal(s.read('targetSpeed'),portrait);
- s.at(32);s.listeners.devicemotion({rotationRate:{alpha:300,beta:-200,gamma:0}});
+ s.at(32);s.listeners.devicemotion({rotationRate:{alpha:300,beta:0,gamma:-200}});
  assert.equal(s.read('targetSpeed'),0);
- s.at(48);s.listeners.devicemotion({rotationRate:{gamma:-20}});
+ s.at(48);s.listeners.devicemotion({rotationRate:{beta:-20}});
  assert.equal(s.read('targetSpeed'),-portrait);
 });
 test('stale or missing rate data stops rotation; resume never integrates hidden time',()=>{
@@ -37,4 +37,12 @@ test('stale or missing rate data stops rotation; resume never integrates hidden 
 test('smoothing integrates consistently at different frame rates',()=>{
  function run(dt){const s=setup();s.motion(20);for(let t=dt;t<=960;t+=dt){s.at(t);s.motion(20);s.step(t);}return s.read('yaw');}
  assert(Math.abs(run(16)-run(32))<1e-8);
+});
+
+test('calibration detects actual active axis and sign from a right turn',()=>{
+ const s=setup();s.elements['#calibrate'].onclick();
+ for(let t=50;t<=2500;t+=50){s.at(t);s.listeners.devicemotion({rotationRate:{alpha:0,beta:0,gamma:-20}});}
+ assert.equal(s.elements['#axis'].value,'gamma');assert.equal(s.read('direction'),-1);
+ s.at(2550);s.listeners.devicemotion({rotationRate:{alpha:0,beta:0,gamma:-20}});
+ assert(s.read('targetSpeed')>0);
 });

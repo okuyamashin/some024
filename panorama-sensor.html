@@ -4,35 +4,51 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>360° センサー見回しテスト</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
+*{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}select{font:inherit;padding:8px}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
 <header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 縦持ち専用 · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><label>入力軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · v8</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
 let yaw=0,sensor=false,lastEvent=-Infinity,drag=null;
 let targetSpeed=0,viewSpeed=0,lastFrame=null,motionReady=false;
+const axis=document.querySelector('#axis'),diagnostic=document.querySelector('#diagnostic');
+let direction=1,raw={alpha:null,beta:null,gamma:null},calibration=null;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function resetMotion(){targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;}
 function motion(e){
  if(!sensor)return;
- const rate=e.rotationRate&&e.rotationRate.gamma;
+ raw={alpha:e.rotationRate?.alpha,beta:e.rotationRate?.beta,gamma:e.rotationRate?.gamma};
+ const now=performance.now();
+ if(calibration){
+  const dt=Math.min(.1,Math.max(0,(now-calibration.last)/1000));calibration.last=now;
+  for(const key of ['alpha','beta','gamma'])if(Number.isFinite(raw[key])){calibration.sum[key]+=raw[key]*dt;calibration.energy[key]+=Math.abs(raw[key])*dt;}
+  if(now-calibration.start>=2500){
+   const key=['alpha','beta','gamma'].sort((a,b)=>calibration.energy[b]-calibration.energy[a])[0];
+   if(calibration.energy[key]>.5&&Math.abs(calibration.sum[key])>.3){axis.value=key;direction=Math.sign(calibration.sum[key]);status.textContent='左右軸を設定しました。通常の見回しを試してください。';}
+   else status.textContent='回転を検出できませんでした。もう一度、ゆっくり右だけへ回してください。';
+   calibration=null;resetMotion();
+  }
+  return;
+ }
+ const rate=raw[axis.value];
  if(!Number.isFinite(rate)){targetSpeed=0;motionReady=false;return;}
- const now=performance.now(),gap=now-lastEvent;
+ const gap=now-lastEvent;
  if(gap>250){viewSpeed=0;targetSpeed=0;lastFrame=now;}
  lastEvent=now;motionReady=true;
- // 縦持ちの長辺（端末Y軸）まわりの回転速度だけを使う。
- // 上下を向くX軸、画面を傾けるZ軸、重力による軸の切り替えは使わない。
- const speed=rate;
+ // 方位角を使わず、選択・実機校正した軸の角速度だけを使用する。
+ const speed=rate*direction;
  // ごく小さいノイズは連続的なデッドゾーンで落とす。
  const effective=Math.sign(speed)*Math.max(0,Math.abs(speed)-.12);
  targetSpeed=Math.max(-720,Math.min(720,effective*4))*Math.PI/180;
 }
 function advance(now){
+ diagnostic.textContent=['alpha','beta','gamma'].map(k=>k[0]+' '+(Number.isFinite(raw[k])?raw[k].toFixed(2):'—')).join(' / ')+' °/s · 出力 '+(viewSpeed*180/Math.PI).toFixed(1)+' °/s · v8';
+ if(calibration){lastFrame=now;return;}
  if(lastFrame===null){lastFrame=now;return;}
  const elapsed=(now-lastFrame)/1000;lastFrame=now;
  if(elapsed<=0)return;
@@ -45,7 +61,13 @@ function advance(now){
  if(Math.abs(viewSpeed)<.0001&&targetSpeed===0)viewSpeed=0;
  if(sensor)status.textContent=!motionReady||now-lastEvent>500?'回転速度を受信できていません。センサー許可を確認してください。':Math.abs(viewSpeed)<.005?'停止中 · 回転速度で操作':'旋回中 · 回す速さで加速・減速';
 }
-window.addEventListener('devicemotion',motion);
+axis.onchange=()=>{direction=1;calibration=null;resetMotion();};
+ document.querySelector('#calibrate').onclick=()=>{
+  if(!sensor){status.textContent='先に「センサー開始」を押してください。';return;}
+  resetMotion();const now=performance.now();calibration={start:now,last:now,sum:{alpha:0,beta:0,gamma:0},energy:{alpha:0,beta:0,gamma:0}};
+  status.textContent='2.5秒間、スマホを右だけへゆっくり回してください。';
+ };
+ window.addEventListener('devicemotion',motion);
 document.querySelector('#start').onclick=async()=>{
  const button=document.querySelector('#start');button.disabled=true;
  try{
@@ -56,9 +78,9 @@ document.querySelector('#start').onclick=async()=>{
   sensor=true;resetMotion();status.textContent='回転速度の受信を待っています…';button.textContent='センサー再接続';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 };
-document.querySelector('#reset').onclick=()=>{yaw=0;resetMotion();};
-window.addEventListener('orientationchange',resetMotion);
-document.addEventListener('visibilitychange',resetMotion);
+document.querySelector('#reset').onclick=()=>{yaw=0;calibration=null;resetMotion();};
+window.addEventListener('orientationchange',()=>{calibration=null;resetMotion();});
+document.addEventListener('visibilitychange',()=>{calibration=null;resetMotion();});
 canvas.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX};canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=e=>{if(drag&&drag.id===e.pointerId){yaw=wrap(yaw-(e.clientX-drag.x)/canvas.clientWidth*Math.PI);drag.x=e.clientX;}};
 canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;};
