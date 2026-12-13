@@ -2,16 +2,40 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Main Control System</title>
+<title>ALL GREEN</title>
+<meta name="description" content="Drop a scout robot on an alien planet, scan the enemy, and bring it home — by voice. Say OK to advance, or retreat.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ALL GREEN">
+<meta property="og:description" content="A voice-controlled recon mission. Say OK to advance. Say retreat to come home.">
+<meta property="og:url" content="https://okuyamashin.github.io/some024/system-check.html">
+<meta property="og:image" content="https://okuyamashin.github.io/some024/assets/allgreen/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A survey ship in orbit above a dark red planet">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ALL GREEN">
+<meta name="twitter:description" content="A voice-controlled recon mission. Say OK to advance. Say retreat to come home.">
+<meta name="twitter:image" content="https://okuyamashin.github.io/some024/assets/allgreen/og.jpg">
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;min-height:100%;background:#05090c;color:#bfe6ef;font-family:ui-monospace,Menlo,Consolas,monospace}
+html,body{margin:0;min-height:100%;color:#bfe6ef;font-family:ui-monospace,Menlo,Consolas,monospace}
+html{background:#05090c}
+/* 背景：艦橋を暗く敷く */
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(3,7,10,.72),rgba(3,7,10,.88)),url(assets/allgreen/bridge.jpg) center/cover no-repeat}
+/* 場面の画像（軌道上の船・投下） */
+#scene{position:relative;border-radius:10px;overflow:hidden;border:1px solid #1f4a55;aspect-ratio:16/9;background:#000;transition:opacity .6s}
+#scene.off{display:none}
+#scene img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .8s}
+#scene img.on{opacity:1}
+#scene img.drop.on{animation:shake .12s infinite alternate}
+@keyframes shake{from{transform:scale(1.04) translate(-2px,1px)}to{transform:scale(1.04) translate(2px,-1px)}}
+#scene .cap{position:absolute;left:14px;bottom:10px;font-size:12px;letter-spacing:.18em;color:#bfe6ef;text-shadow:0 1px 4px #000}
 main{max-width:640px;margin:0 auto;display:flex;flex-direction:column;padding:24px 18px 40px;gap:14px}
 h1{font-size:15px;letter-spacing:.25em;opacity:.7;margin:0}
 #status{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;letter-spacing:.12em;opacity:.8}
 #status b{color:#e8fbff;font-weight:normal}
-#screen{border:1px solid #1f4a55;border-radius:10px;padding:20px;background:#08141a;min-height:240px;max-height:56vh;overflow-y:auto}
+#screen{border:1px solid #1f4a55;border-radius:10px;padding:20px;background:rgba(8,20,26,.88);min-height:240px;max-height:56vh;overflow-y:auto}
 .line{margin:0 0 10px;line-height:1.55}
 .say{color:#e8fbff;font-size:17px}
 .sys{opacity:.6;font-size:13px}
@@ -42,7 +66,8 @@ button:disabled{opacity:.35;cursor:default}
 </style>
 </head><body>
 <main>
- <h1>MAIN CONTROL SYSTEM</h1>
+ <h1>ALL GREEN</h1>
+ <div id="scene"><img class="orbit on" src="assets/allgreen/ship-orbit.jpg" alt="The survey ship in orbit"><img class="drop" src="assets/allgreen/drop.jpg" alt="The robot capsule dropping to the planet"><div class="cap" id="sceneCap">SURVEY SHIP · IN ORBIT</div></div>
  <div id="status"><span>CAPTAIN <b id="stCaptain">—</b></span><span>ROBOT <b id="stRobot">STANDBY</b></span><span>SECTOR <b id="stSector">—</b></span></div>
  <div id="screen" aria-live="polite"><p class="line sys">Press “Start system check”.</p></div>
  <div id="enemy">
@@ -238,6 +263,12 @@ async function boot(){
 }
 
 // ---- 2. ミッション ----
+// 場面の画像を切り替える（orbit / drop / なし）
+function scene(name,cap){
+ const el=$('scene');el.classList.toggle('off',!name);
+ for(const img of el.querySelectorAll('img'))img.classList.toggle('on',img.classList.contains(name));
+ if(cap)$('sceneCap').textContent=cap;
+}
 async function mission(){
  const C='Captain '+codeName;
  await chime();
@@ -249,9 +280,10 @@ async function mission(){
  for(const part of ['Power','Legs','Sensors','Camera','Communications']){await tone([1046.5],0,.12,'sine',.12);await speak(part+', green.','sys');}
  status('ALL GREEN');
  await ask('All green. '+C+', the robot is ready. Confirm the drop. Say OK.','Say OK to drop the robot.',isOk,'ok');
- status('DROPPING');print('▼ Dropping the robot…','warn');
+ status('DROPPING');print('▼ Dropping the robot…','warn');scene('drop','DROP BAY · CAPSULE AWAY');
  await rumble();
  await speak('Touchdown. The robot is on the surface.');
+ scene(null);
  status('ON SURFACE');
 
  const m=createMission();
@@ -300,7 +332,7 @@ async function finish(m,ok){
  const h=document.createElement('p');h.className='line '+(ok?'ok':'bad');h.textContent=ok?'● MISSION COMPLETE':'■ MISSION FAILED — ROBOT LOST';rep.append(h);
  const p=document.createElement('p');p.className='line';p.textContent='Enemies scanned: '+list.length;rep.append(p);
  const ul=document.createElement('ul');for(const s of list){const li=document.createElement('li');li.textContent='Sector '+s.sector+': '+s.count+' × '+s.enemy.name;ul.append(li);}rep.append(ul);
- if(ok){status('ON BOARD');light('ready');
+ if(ok){status('ON BOARD');light('ready');scene('orbit','SURVEY SHIP · ROBOT ON BOARD');
   await speak('The robot is back on board. Mission complete. We scanned '+(list.length===1?'one enemy group':list.length+' enemy groups')+'. Good work, Captain '+codeName+'.');}
  else await speak('We lost the robot, Captain '+codeName+'. But the data we sent home was saved. Mission over.');
  rep.scrollIntoView({behavior:'smooth'});
@@ -308,7 +340,7 @@ async function finish(m,ok){
 
 async function run(){
  $('start').disabled=true;$('screen').textContent='';$('report').className='';hideEnemy();voiceBroken=false;
- status('STANDBY','—');
+ status('STANDBY','—');scene('orbit','SURVEY SHIP · IN ORBIT');
  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
  if(!codeName){if(!await boot()){$('start').disabled=false;return;}}
  else{print('Checking microphone…');try{await openMic();print('✔ Microphone online.','ok');}catch(e){print('✖ Microphone: '+e.message,'bad');$('start').disabled=false;return;}}
