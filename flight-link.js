@@ -75,7 +75,7 @@
   }
   return {push,clear};
  }
- function validView(v){return v&&validVector(v.q,4)&&Math.hypot(...v.q)>.5&&Math.hypot(...v.q)<1.5&&finite(v.fov)&&v.fov>=5&&v.fov<=170&&finite(v.aspect)&&v.aspect>=.1&&v.aspect<=10;}
+ function validView(v){return v&&validVector(v.q,4)&&Math.hypot(...v.q)>.5&&Math.hypot(...v.q)<1.5&&finite(v.fov)&&v.fov>=5&&v.fov<=170&&finite(v.aspect)&&v.aspect>=.1&&v.aspect<=10&&(v.firing===undefined||typeof v.firing==='boolean');}
  function viewBasis(view){
   const n=Math.hypot(...view.q),[x,y,z,w]=view.q.map(v=>v/n);
   return {right:[1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w)],up:[2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w)],forward:[-2*(x*z+y*w),-2*(y*z-x*w),-(1-2*(x*x+y*y))]};
@@ -107,7 +107,7 @@
    const ready=[...clients.values()].filter(c=>c.conn.open&&!(c.conn.bufferSize>4));
    if(!ready.length||(!force&&now-lastSent<50))return;
    const pose=getPose();if(!pose)return;
-   const packet={...pose,t:'pose',v:VERSION,seq:seq++,gunCount:getViews(now).length,clientCount:clients.size};
+   const packet={...pose,t:'pose',v:VERSION,seq:seq++,gunCount:getViews(now).length,clientCount:clients.size,firingGunCount:getViews(now).filter(v=>v.firing).length};
    if(!validPose(packet)){onStatus('invalid:'+invalidReason(packet));return;}
    const chunks=encodePacket(packet);lastSent=now;
    for(const entry of ready)try{for(const chunk of chunks)entry.conn.send(chunk);}catch(error){drop(entry.conn);if(!clients.size)onStatus('send-error: '+error.message);}
@@ -116,7 +116,7 @@
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync9');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync10');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
    peer.on('connection',c=>{
     c.on('data',msg=>{
      if(!msg||msg.v!==VERSION)return;
@@ -130,7 +130,7 @@
      const entry=clients.get(c);if(!entry)return;
      if(msg.t==='ping'){entry.lastSeen=now;try{c.send({t:'pong',v:VERSION,t0:msg.t0});}catch{drop(c);}}
      else if(msg.t==='view'&&Number.isSafeInteger(msg.seq)&&msg.seq>entry.viewSeq&&validView(msg)){
-      entry.lastSeen=now;entry.viewAt=now;entry.viewSeq=msg.seq;entry.view={q:msg.q.slice(),fov:msg.fov,aspect:msg.aspect};
+      entry.lastSeen=now;entry.viewAt=now;entry.viewSeq=msg.seq;entry.view={q:msg.q.slice(),fov:msg.fov,aspect:msg.aspect,firing:msg.firing===true};
      }
     });
     c.on('close',()=>drop(c));c.on('error',()=>drop(c));
@@ -217,9 +217,9 @@
   const visible=()=>{if(document.visibilityState==='visible'&&!conn?.open){clearTimeout(retry);retry=null;connect();}};
   document.addEventListener('visibilitychange',visible);
   onStatus('connecting');connect();
-  function sendView(view,now=performance.now()){
-   if(!conn?.open||now-lastViewAt<50||conn.bufferSize>2||!validView(view))return false;
-   try{conn.send({t:'view',v:VERSION,seq:viewSeq++,q:view.q,fov:view.fov,aspect:view.aspect});lastViewAt=now;return true;}catch{lost(conn);return false;}
+  function sendView(view,now=performance.now(),force=false){
+   if(!conn?.open||(!force&&(now-lastViewAt<50||conn.bufferSize>2))||!validView(view))return false;
+   try{conn.send({t:'view',v:VERSION,seq:viewSeq++,q:view.q,fov:view.fov,aspect:view.aspect,firing:view.firing===true});lastViewAt=now;return true;}catch{lost(conn);return false;}
   }
   return {sendView,get gunId(){return gunId;},sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }

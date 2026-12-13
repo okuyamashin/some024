@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync9#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync10#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -141,4 +141,11 @@ test('smoke proximity zones validate bounds and remain synchronized when paused'
  const {api}=setup(),p={...pose(1),simTime:1,smokeZones:[{pos:[1,2,3],radius:20}]};assert(api.validPose(p));assert(!api.validPose({...p,smokeZones:[{pos:[1,2,3],radius:NaN}]}));
  assert(!api.validPose({...p,smokeZones:Array.from({length:65},()=>({pos:[0,0,0],radius:20}))}));
  const buffer=api.createBuffer();buffer.push(p,0);buffer.push({...p,seq:2,paused:true,smokeZones:[{pos:[10,20,30],radius:25}]},100);assert.equal(buffer.sample(100).smokeZones[0].pos[0],10);
+});
+test('gun switch starts OFF and sends explicit ON/OFF immediately, independently per client',()=>{
+ const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const room=new URL(url).hash.slice(8),a=s.api.createClient(room),b=s.api.createClient(room);s.flush();
+ a.sendView(view(),0);b.sendView(view(),0);s.flush();assert(host.getViews(0).every(v=>v.firing===false));
+ assert(a.sendView({...view(),firing:true},0,true));s.flush();assert.equal(host.getViews(0).filter(v=>v.firing).length,1);assert.equal(host.getViews(0).find(v=>v.id===a.gunId).firing,true);
+ assert(a.sendView({...view(),firing:false},0,true));s.flush();assert.equal(host.getViews(0).filter(v=>v.firing).length,0);assert.equal(host.getViews(0).length,2);
+ assert.equal(s.api.validView({...view(),firing:'on'}),false);a.destroy();b.destroy();host.destroy();
 });
