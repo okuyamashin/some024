@@ -3,7 +3,7 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
   this.flybys=new Map();this.flybyPreview=null;
   this.flybyTypes={
    small:{channel:'smallFlyby',range:300,limit:4,falloff:75,shift:.32,speed:190,offset:18,side:1,
@@ -30,6 +30,8 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.missileSounds={release:this.createMissileSound('release'),ignition:this.createMissileSound('ignition')};
   // ミュート解除時に数種類だけ合成し、連射中はバッファを再利用する。
   this.gunSounds=Array.from({length:6},()=>this.createGunSound());
+  this.hitSounds=Array.from({length:4},()=>this.createHitSound());
+  this.lastHitAt=new WeakMap();
   this.lastGunSound=0;
   this.limiter=c.createDynamicsCompressor();this.limiter.threshold.value=-16;this.limiter.knee.value=18;this.limiter.ratio.value=3.5;this.limiter.attack.value=.01;this.limiter.release.value=.2;
   this.gate=c.createGain();this.gate.gain.value=0;
@@ -237,6 +239,24 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createHitSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=.15,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pitch=.94+.12*Math.random(),noiseScale=Math.sqrt(rate/48000);
+  const low=1-Math.exp(-tau*650/rate),high=1-Math.exp(-tau*4200/rate);
+  let body=0,edge=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(2*Math.random()-1)*noiseScale,phase=tau*pitch*t;
+   body+=low*(n-body);edge+=high*(n-edge);
+   // 最初の短い衝撃に、金属板の不揃いな共鳴を重ねる。高い音から先に消す。
+   const impact=(3.2*(edge-body)+.7*Math.sin(phase*315))*Math.exp(-t/.009);
+   const ring=.52*Math.sin(phase*884)*Math.exp(-t/.034)
+    +.37*Math.sin(phase*1472)*Math.exp(-t/.022)+.23*Math.sin(phase*2510)*Math.exp(-t/.012);
+   const fade=Math.min(1,t/.0005,(duration-t)/.018);
+   data[i]=.9*fade*Math.tanh(impact+ring);
+  }
+  return buffer;
+ }
  createMissileSound(stage){
   const c=this.ctx,rate=c.sampleRate,tau=2*Math.PI,release=stage==='release';
   const duration=release?.16:1.15,buffer=c.createBuffer(1,Math.ceil(duration*rate),rate);
@@ -379,11 +399,24 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.playBlast(secondary?this.smallBlastSounds:this.largeBlastSounds,this.largeBlast,distance,right,size,secondary?.6:1);
  }
  playBlast(sounds,output,distance,right,size,level=1){
+  // 遠い撃墜も連射音に埋もれないよう、距離による減衰は緩やかにする。
+  const volume=level*Math.min(1.25,Math.sqrt(size))/Math.hypot(1,distance/430);
+  this.playSpatialSound(sounds,output,distance,right,1/Math.pow(size,.15),volume);
+ }
+ playHit(enemy,distance,right){
+  if(!this.canPlayEffect()||!this.levels.hit)return;
+  // 左右の弾が同じ機体にほぼ同時に当たったら一つの音にまとめる。
+  const now=this.ctx.currentTime;
+  if(now-(this.lastHitAt.get(enemy)??-Infinity)<.04)return;
+  this.lastHitAt.set(enemy,now);
+  const pitch=enemy.kind==='boss' ? .74 : enemy.kind==='large' ? .86 : 1;
+  this.playSpatialSound(this.hitSounds,this.hit,distance,right,pitch,1/Math.hypot(1,distance/650));
+ }
+ playSpatialSound(sounds,output,distance,right,pitch,volume){
   const c=this.ctx,source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();
   source.buffer=sounds[Math.floor(Math.random()*sounds.length)];
-  source.playbackRate.value=(.95+.1*Math.random())/Math.pow(size,.15);
-  // 遠い撃墜も連射音に埋もれないよう、距離による減衰は緩やかにする。
-  gain.gain.value=level*Math.min(1.25,Math.sqrt(size))/Math.hypot(1,distance/430);
+  source.playbackRate.value=(.95+.1*Math.random())*pitch;
+  gain.gain.value=volume;
   pan.pan.value=.85*right/Math.max(distance,1);
   source.connect(gain);gain.connect(pan);pan.connect(output);source.start();
  }

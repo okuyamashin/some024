@@ -71,6 +71,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="engineVolume" data-en="Engine">自機エンジン</label><input id="engineVolume" type="range" min="0" max="100" value="70"><output id="engineVolumeV" for="engineVolume">70%</output></div>
   <div class="row"><label for="windVolume" data-en="Wind">風切り音</label><input id="windVolume" type="range" min="0" max="100" value="55"><output id="windVolumeV" for="windVolume">55%</output></div>
   <div class="row"><label for="gunVolume" data-en="Machine gun">機銃音</label><input id="gunVolume" type="range" min="0" max="100" value="65"><output id="gunVolumeV" for="gunVolume">65%</output></div>
+  <div class="row"><label for="hitVolume" data-en="Aircraft hit">命中音</label><input id="hitVolume" type="range" min="0" max="100" value="65"><output id="hitVolumeV" for="hitVolume">65%</output></div>
   <div class="row"><label for="missileVolume" data-en="Missile launch">ミサイル発射音</label><input id="missileVolume" type="range" min="0" max="100" value="70"><output id="missileVolumeV" for="missileVolume">70%</output></div>
   <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
   <div class="row"><label for="groundBlastVolume" data-en="Ground blast">地上爆破音</label><input id="groundBlastVolume" type="range" min="0" max="100" value="80"><output id="groundBlastVolumeV" for="groundBlastVolume">80%</output></div>
@@ -152,7 +153,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=12"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=12"></script>
+<script src="kurobe-audio.js?v=13"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -896,6 +897,11 @@ function explode(x,y,z,s=1,pal='fire',v=[0,0,0]){
  }
  if(opt.shake){const d=Math.hypot(camera.position.x-x,camera.position.y-y,camera.position.z-z);shake=Math.max(shake,1.6*s/(1+d/35))}
 }
+function playEnemyHitAt(enemy,x,y,z){
+ if(enemy.hp<=0)return;
+ const relative=new V3(x,y,z).applyMatrix4(camera.matrixWorldInverse);
+ engineAudio.playHit(enemy,relative.length(),relative.x);
+}
 function hitSpark(x,y,z,pal){
  for(let i=0;i<6;i++){const d=randDir(),sp=rand(30,80);add({kind:'spark',x,y,z,vx:d[0]*sp,vy:d[1]*sp,vz:d[2]*sp,drag:4,life:rand(.1,.25),w:.15,pal})}
  add({kind:'flash',x,y,z,life:.08,size:4,pal});
@@ -1167,7 +1173,7 @@ function updateMissiles(dt){
   let boom=false;
   if(alive&&m.pos.distanceTo(t.pos)<(t.r?t.r+3:7)){boom=true;
    if(t.dead!==undefined){t.dead=.001;t.obj.userData.yaw.visible=false;weaponEffect('blast',t.pos.toArray(),1,opt.pal);blast('ground',t.pos.x,t.pos.y,t.pos.z,1,opt.pal)}
-   else{t.hp-=t.kind==='boss'?14:99;t.hit=.1;weaponEffect('explode',m.pos.toArray(),.8,opt.pal);explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
+   else{playEnemyHitAt(t,m.pos.x,m.pos.y,m.pos.z);t.hp-=t.kind==='boss'?14:99;t.hit=.1;weaponEffect('explode',m.pos.toArray(),.8,opt.pal);explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
   else if(m.pos.y<heightAt(m.pos.x,m.pos.z)){boom=true;groundImpact(m.pos.x,m.pos.z,.6,opt.pal)}
   else if(m.age>9){boom=true;weaponEffect('explode',m.pos.toArray(),.4,opt.pal);explode(m.pos.x,m.pos.y,m.pos.z,.4,opt.pal)}
   if(boom){if(t&&t.locked)t.locked--;scene.remove(m.obj);missiles.splice(i,1)}
@@ -1258,7 +1264,12 @@ function updateDemo(dt){
    // 弾の通り道（線分）と敵の中心との距離で当たり判定（速い弾のすり抜け防止）
    const E=e.pos,sx=b.x-px,sy=b.y-py,sz=b.z-pz,ll=sx*sx+sy*sy+sz*sz||1;let u=((E.x-px)*sx+(E.y-py)*sy+(E.z-pz)*sz)/ll;u=clamp(u,0,1);
    const dx=px+sx*u-E.x,dy=py+sy*u-E.y,dz=pz+sz*u-E.z;
-   if(dx*dx+dy*dy+dz*dz<e.r*e.r){e.hp--;e.hit=.06;weaponEffect('hit',[px+sx*u,py+sy*u,pz+sz*u],1,opt.pal);shortTrace(b,px+sx*u,py+sy*u,pz+sz*u);hitSpark(px+sx*u,py+sy*u,pz+sz*u,opt.pal);hit=true;break}
+   if(dx*dx+dy*dy+dz*dz<e.r*e.r){
+    const x=px+sx*u,y=py+sy*u,z=pz+sz*u;
+    playEnemyHitAt(e,x,y,z);
+    e.hp--;e.hit=.06;weaponEffect('hit',[x,y,z],1,opt.pal);shortTrace(b,x,y,z);hitSpark(x,y,z,opt.pal);
+    hit=true;break;
+   }
   }
   if(!hit&&b.y<heightAt(b.x,b.z)){weaponEffect('hit',[b.x,heightAt(b.x,b.z)+.5,b.z]);shortTrace(b,b.x,heightAt(b.x,b.z)+.5,b.z);hitSpark(b.x,heightAt(b.x,b.z)+.5,b.z,'fire');hit=true}
   if(hit||b.age>1.6)bullets.splice(i,1);
@@ -1515,7 +1526,7 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+for(const channel of ['master','engine','wind','gun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
  const id=channel+'Volume';
  $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';refreshFlybyPreview();});
 }

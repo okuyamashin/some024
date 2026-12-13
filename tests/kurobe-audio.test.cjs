@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=12'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=13'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+ for(const channel of ['master','engine','wind','gun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -273,12 +273,13 @@ test('ground events stay distinct from near misses and midair missile explosions
  const state={missileAmmo:6,MISSILE_MAX:6,missileT:1,opt:{auto:false,pal:'fire'},MISSILE_IGNITION_TIME:.35,
   enemies:[aircraft],missiles:[missile(-1,0),missile(10,0,target),missile(40,0,aircraft)],scene:{remove(){}},tmpA:{copy(){return this;},add(){}},
   player:{pos:{x:0,y:10,z:0}},heightAt:()=>0,weaponEffect(){},explode(){},
+  playEnemyHitAt:(target,x,y,z)=>calls.push(['air',x,y,z]),
   groundImpact:(...args)=>calls.push(['impact',...args]),blast:(kind)=>calls.push([kind]),
   bossShots:[{x:0,y:10,z:0,vx:0,vy:0,vz:0,age:0},{x:100,y:-1,z:20,vx:0,vy:0,vz:0,age:0}]};
  vm.runInNewContext(host.slice(host.indexOf('function updateBossShots('),host.indexOf('/* ---------- 対空砲陣地'))+
   host.slice(host.indexOf('function updateMissiles('),host.indexOf('const lockV=')),state);
  state.updateBossShots(.01);state.updateMissiles(.01);
- assert.deepEqual(calls,[['impact',100,20,.5,'fire'],['ground'],['impact',100,20,.6,'fire']]);
+ assert.deepEqual(calls,[['impact',100,20,.5,'fire'],['air',100,40,20],['ground'],['impact',100,20,.6,'fire']]);
 });
 
 test('large blast and quieter secondary bursts share one level and respect the audio gate',async()=>{
@@ -550,4 +551,61 @@ test('boss preview lasts eight seconds, alternates sides and obeys its own volum
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
  assert(host.includes('id="bossFlybyPreview" type="button" disabled'));
  assert(host.includes("engineAudio.previewFlyby('boss')"));
+});
+
+test('aircraft impacts merge close pairs per enemy, vary in pitch and use their own spatial mix',async()=>{
+ const s=setup(),a=s.audio,small={kind:'small'},large={kind:'large'},boss={kind:'boss'};
+ a.setLevel('hit',.4);a.playHit(small,50,-20);assert.equal(s.count(),0);
+ await a.setMuted(false);assert.equal(a.hit.connected,a.master);assert.equal(a.hit.gain.value,.4);
+ const before=s.sources.length;
+ a.playHit(small,50,-20);a.playHit(large,500,20);a.playHit(boss,150,0);
+ a.ctx.currentTime=.02;a.playHit(small,50,-20);
+ assert.equal(s.sources.length,before+3);
+ a.ctx.currentTime=.075;a.playHit(small,50,-20);
+ assert.equal(s.sources.length,before+4);
+ const [left,right,center]=s.sources.slice(before);
+ for(const shot of s.sources.slice(before)){
+  assert.equal(shot.connected.connected.connected,a.hit);assert(!shot.loop);
+  assert(a.hitSounds.includes(shot.buffer));
+ }
+ assert(left.connected.gain.value>right.connected.gain.value);
+ assert(left.connected.connected.pan.value<0&&right.connected.connected.pan.value>0);
+ assert.equal(center.connected.connected.pan.value,0);
+ assert(left.playbackRate.value>right.playbackRate.value&&right.playbackRate.value>center.playbackRate.value);
+ const energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+ for(const buffer of a.hitSounds){
+  const data=buffer.getChannelData(0);
+  assert(buffer.duration<=.2);assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  assert(energy(data.slice(0,240))>1);assert(energy(data.slice(-240))<.1);
+ }
+ a.ctx.currentTime=1;
+ a.update({paused:true});a.playHit(small,0,0);
+ a.update({paused:false,hidden:true});a.playHit(small,0,0);
+ a.update({hidden:false});a.setLevel('hit',0);a.playHit(small,0,0);
+ assert.equal(a.hit.gain.value,0);assert.equal(a.gun.gain.value,.65);
+ a.setLevel('hit',.65);a.setLevel('master',0);a.playHit(small,0,0);
+ await a.setMuted(true);a.setLevel('master',.55);a.playHit(small,0,0);
+ assert.equal(s.sources.length,before+4);
+});
+
+test('host sounds live aircraft impacts at the spark position but skips terrain and already defeated aircraft',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ const enemy={hp:1,r:2,pos:{x:3,y:4,z:0}},hits=[],sparks=[];
+ class Vec{
+  constructor(x,y,z){Object.assign(this,{x,y,z});}
+  applyMatrix4(m){this.x-=m.offset;return this;}
+  length(){return Math.hypot(this.x,this.y,this.z);}
+ }
+ const state={V3:Vec,camera:{matrixWorldInverse:{offset:6}},engineAudio:{playHit:(...args)=>hits.push(args)},
+  enemies:[enemy],bullets:[],opt:{pal:'fire'},heightAt:()=>0,weaponEffect(){},shortTrace(){},hitSpark:(...args)=>sparks.push(args),
+  clamp:(v,min,max)=>Math.max(min,Math.min(max,v))};
+ const begin=host.indexOf(' for(let i=bullets.length-1;',host.indexOf('function updateDemo('));
+ const end=host.indexOf('// 自機の舵取り',begin);
+ vm.runInNewContext(host.slice(host.indexOf('function playEnemyHitAt('),host.indexOf('function hitSpark('))+
+  'function tick(dt){'+host.slice(begin,end),state);
+ const run=y=>{state.bullets.push({x:3,y,z:-1,vx:0,vy:0,vz:20,age:0});state.tick(.1);};
+ run(-1);assert.equal(sparks.length,1);assert.equal(hits.length,0);
+ run(4);assert.equal(enemy.hp,0);assert.deepEqual(hits,[[enemy,5,-3]]);
+ assert.deepEqual(sparks.at(-1),[3,4,0,'fire']);
+ run(4);assert.equal(hits.length,1);
 });
