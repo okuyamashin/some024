@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>港の老砲手と話す — 音声会話テスト</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0e10;color:#e9dab6;font-family:"Hiragino Mincho ProN",Georgia,serif}
+main{max-width:720px;margin:0 auto;height:100%;display:flex;flex-direction:column;padding:16px}
+h1{font-size:20px;margin:4px 0 2px;letter-spacing:.05em}
+.sub{font-size:13px;opacity:.65;margin:0 0 12px}
+#log{flex:1;overflow-y:auto;padding:8px 4px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:10px 14px;border-radius:12px;line-height:1.6;font-size:16px}
+.npc{align-self:flex-start;background:#1d2a2f;border:1px solid #33494f}
+.npc b{display:block;font-size:12px;opacity:.6;font-weight:normal;margin-bottom:2px}
+.me{align-self:flex-end;background:#3a2f1c;border:1px solid #5d4a28}
+.tag{font-size:11px;opacity:.45;font-family:ui-monospace,monospace;margin-top:4px}
+#interim{min-height:24px;font-size:15px;opacity:.6;padding:4px 6px;font-style:italic}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid #2a3236}
+button{font:inherit;color:#e9dab6;background:#1d2a2f;border:1px solid #4a6168;border-radius:8px;padding:8px 12px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+#mic{font-size:17px;padding:12px 20px;min-width:150px}
+#mic.on{background:#7a2b22;border-color:#c0503f}
+form{display:flex;gap:6px;flex:1;min-width:220px}
+input[type=text]{flex:1;font:inherit;background:#12181b;color:inherit;border:1px solid #3a474c;border-radius:8px;padding:8px 10px}
+label{font-size:13px;opacity:.8;display:flex;align-items:center;gap:4px;cursor:pointer}
+#status{font-size:12px;opacity:.6;width:100%;margin-top:4px}
+</style>
+</head><body>
+<main>
+ <h1>港の老砲手と話す</h1>
+ <p class="sub">マイクで話しかけると、老砲手が返事をします（APIなし・キーワード応答の実験）。話題の例：あいさつ／名前／敵の船／勝ち方／大砲／天気／酒／さようなら</p>
+ <div id="log" aria-live="polite"></div>
+ <div id="interim"></div>
+ <div class="bar">
+  <button id="mic" type="button">🎤 話しかける</button>
+  <form id="typed"><input id="text" type="text" placeholder="文字でも話しかけられます" autocomplete="off"><button type="submit">送る</button></form>
+  <label><input id="speak" type="checkbox" checked>読み上げ</label>
+  <label><input id="hands" type="checkbox">続けて聞く</label>
+  <label><input id="debug" type="checkbox" checked>判定を表示</label>
+  <button id="reset" type="button">最初から</button>
+  <div id="status"></div>
+ </div>
+</main>
+<script src="voice-talk.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const talk=createVoiceTalk();
+const log=$('log'),mic=$('mic'),interim=$('interim'),status=$('status');
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+const synth=window.speechSynthesis;
+let rec=null,listening=false,speaking=false,wantResume=false;
+
+function add(who,text,intent){
+ const d=document.createElement('div');d.className='msg '+who;
+ if(who==='npc'){const b=document.createElement('b');b.textContent='老砲手';d.append(b);}
+ d.append(document.createTextNode(text));
+ if(intent&&$('debug').checked){const t=document.createElement('div');t.className='tag';t.textContent='判定: '+intent+(talk.name?' / 名前: '+talk.name:'')+(talk.pending?' / 質問中: '+talk.pending:'');d.append(t);}
+ log.append(d);log.scrollTop=log.scrollHeight;
+}
+
+// 日本語の声を選び、老人らしく低めにする。
+function pickVoice(){const v=synth?synth.getVoices().filter(v=>v.lang&&v.lang.startsWith('ja')):[];return v.find(x=>/otoya|male|男/i.test(x.name))||v[0]||null;}
+function say(text,done){
+ if(!synth||!$('speak').checked||!text){done&&done();return;}
+ synth.cancel();
+ const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=.95;u.pitch=.6;
+ const v=pickVoice();if(v)u.voice=v;
+ speaking=true;
+ u.onend=u.onerror=()=>{speaking=false;done&&done();};
+ synth.speak(u);
+}
+
+function respond(heard){
+ add('me',heard);
+ const r=talk.hear(heard);
+ if(r.ignored)return;
+ add('npc',r.text,r.intent);
+ // 読み上げ中はマイクを止め、自分の声を拾わないようにする。終わったら「続けて聞く」なら再開。
+ say(r.text,()=>{if($('hands').checked&&!r.end)resume();});
+}
+
+function startListening(){
+ if(!rec||listening||speaking)return;
+ try{rec.start();}catch(e){status.textContent='マイクを開始できません: '+e.message;}
+}
+// 認識がまだ終了処理中なら、終わった時点で再開する。
+function resume(){if(listening)wantResume=true;else startListening();}
+function stopListening(){if(rec&&listening)rec.stop();}
+
+if(Recognition){
+ rec=new Recognition();rec.lang='ja-JP';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+ rec.onstart=()=>{listening=true;mic.classList.add('on');mic.textContent='● 聞いています…';status.textContent='話してください。話し終えると自動で区切ります。';};
+ rec.onresult=e=>{
+  let fin='',mid='';
+  for(let i=e.resultIndex;i<e.results.length;i++){const s=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=s;else mid+=s;}
+  interim.textContent=mid;
+  if(fin){interim.textContent='';respond(fin);}
+ };
+ rec.onerror=e=>{
+  const m={'not-allowed':'マイクの使用が許可されていません','no-speech':'声が聞き取れませんでした','audio-capture':'マイクが見つかりません','network':'音声認識サーバーに接続できません'}[e.error]||('音声認識エラー: '+e.error);
+  status.textContent=m;
+  if(e.error==='not-allowed'||e.error==='audio-capture')$('hands').checked=false;
+ };
+ rec.onend=()=>{listening=false;mic.classList.remove('on');mic.textContent='🎤 話しかける';interim.textContent='';
+  if(wantResume){wantResume=false;if(!speaking)startListening();}};
+ mic.onclick=()=>{wantResume=false;if(listening){stopListening();return;}if(synth)synth.cancel();speaking=false;startListening();};
+}else{
+ mic.disabled=true;status.textContent='このブラウザは音声認識に非対応です（Chrome か Safari で開いてください）。文字入力で試せます。';
+}
+if(!synth){$('speak').checked=false;$('speak').disabled=true;}
+
+$('typed').onsubmit=e=>{e.preventDefault();const t=$('text').value.trim();if(!t)return;$('text').value='';respond(t);};
+$('speak').onchange=()=>{if(!$('speak').checked&&synth){synth.cancel();speaking=false;}};
+$('reset').onclick=()=>{talk.reset();log.textContent='';if(synth)synth.cancel();speaking=false;greet();};
+function greet(){add('npc','……ん？ 見ない顔だな。何か用か？','start');}
+greet();
+</script>
+</body></html>
