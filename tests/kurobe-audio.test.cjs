@@ -26,7 +26,15 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=4'));assert(host.includes('id="gunVolume"'));assert(host.includes("['gunVolume','gun']"));assert(host.includes('id="missileVolume"'));assert(host.includes("['missileVolume','missile']"));assert(!client.includes('kurobe-audio.js'));assert(!client.includes('FlightEngineAudio'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=5'));
+ const controls={},changes=[];
+ const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
+ vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,engineAudio:{setLevel:(...args)=>changes.push(args)}});
+ for(const channel of ['master','engine','wind','gun','missile','smallBlast']){
+  const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
+  $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
+ }
+ assert(!client.includes('kurobe-audio.js'));assert(!client.includes('FlightEngineAudio'));
 });
 
 test('wind rises with speed and turning, with an independent wind volume',async()=>{
@@ -133,4 +141,59 @@ test('host plays each launch stage once on game time, including overlapping manu
  assert.deepEqual(events.slice(2),[['ignition',-1]]);
  state.updateMissiles(.15);state.updateMissiles(.1);
  assert.deepEqual(events.slice(2),[['ignition',-1],['ignition',1]]);
+});
+
+test('small explosions respect mute, pause, visibility and independent volume',async()=>{
+ const s=setup(),a=s.audio,play=()=>a.playSmallBlast(120,0);
+ a.setLevel('smallBlast',.4);play();assert.equal(s.count(),0);
+ await a.setMuted(false);assert.equal(a.smallBlast.gain.value,.4);assert.equal(a.smallBlast.connected,a.master);
+ const before=s.sources.length;
+ a.update({paused:true});play();
+ a.update({paused:false,hidden:true});play();
+ a.update({hidden:false});a.setLevel('master',0);play();
+ a.setLevel('master',.55);a.setLevel('smallBlast',0);play();
+ assert.equal(a.smallBlast.gain.value,0);assert.equal(a.missile.gain.value,.7);assert.equal(a.gun.gain.value,.65);
+ a.setLevel('smallBlast',.8);await a.setMuted(true);play();assert.equal(s.sources.length,before);
+ await a.setMuted(false);play();assert.equal(s.sources.length,before+1);
+});
+
+test('small explosions have a short decay, stereo position and distance attenuation',async()=>{
+ const s=setup(),a=s.audio;await a.setMuted(false);
+ for(const buffer of a.smallBlastSounds){
+  const data=buffer.getChannelData(0),rate=a.ctx.sampleRate;
+  assert(data.length<rate&&data.length>.4*rate);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  const energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  assert(energy(data.slice(0,.1*rate))>20*energy(data.slice(-.1*rate)));
+  assert(Math.abs(data[0])===0&&Math.abs(data.at(-1))<.001);
+ }
+ const play=(distance,right,size=1)=>{
+  a.playSmallBlast(distance,right,size);
+  const source=s.sources.at(-1),gain=source.connected,pan=gain.connected;
+  assert.equal(pan.connected,a.smallBlast);assert(!source.loop);assert(a.smallBlastSounds.includes(source.buffer));
+  return {level:gain.gain.value,pan:pan.pan.value,rate:source.playbackRate.value};
+ };
+ const left=play(100,-50),right=play(100,50),far=play(600,300),center=play(0,0);
+ assert(left.pan<0&&left.pan===-right.pan);assert.equal(left.level,right.level);
+ assert(far.level<right.level&&far.level>0);assert.equal(far.pan,right.pan);
+ assert.equal(center.pan,0);assert(Number.isFinite(center.level));
+ const small=play(110,0,.5),big=play(110,0,2);
+ assert(small.rate>big.rate&&small.level<big.level);
+});
+
+test('small blast plays once for a defeat or click, never for large or chain effects',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),sounds=[],scheduled=[];
+ class Vec{
+  constructor(x,y,z){Object.assign(this,{x,y,z});}
+  applyMatrix4(m){this.x-=m.offset;return this;}
+  length(){return Math.hypot(this.x,this.y,this.z);}
+ }
+ const state={V3:Vec,camera:{matrixWorldInverse:{offset:10}},engineAudio:{playSmallBlast:(...args)=>sounds.push(args)},
+  explode(){},rand:()=>0,schedule:(delay,fn)=>scheduled.push(fn),opt:{shake:false}};
+ vm.runInNewContext(host.slice(host.indexOf('function blast('),host.indexOf('const CLEAR=')),state);
+ state.blast('small',7,4,0,1,'fire',[1,2,3]);
+ state.blast('small',13,0,4,1.5,'fire');
+ state.blast('large',0,0,0,1,'fire');state.blast('chain',0,0,0,1,'fire');
+ for(const fn of scheduled)fn();
+ assert.deepEqual(sounds,[[5,-3,1],[5,3,1.5]]);
 });

@@ -70,6 +70,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="windVolume" data-en="Wind">風切り音</label><input id="windVolume" type="range" min="0" max="100" value="55"><output id="windVolumeV" for="windVolume">55%</output></div>
   <div class="row"><label for="gunVolume" data-en="Machine gun">機銃音</label><input id="gunVolume" type="range" min="0" max="100" value="65"><output id="gunVolumeV" for="gunVolume">65%</output></div>
   <div class="row"><label for="missileVolume" data-en="Missile launch">ミサイル発射音</label><input id="missileVolume" type="range" min="0" max="100" value="70"><output id="missileVolumeV" for="missileVolume">70%</output></div>
+  <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
  </section>
  <h2 data-en="View">視点</h2>
  <div class="seg" id="views">
@@ -138,7 +139,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=11"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=4"></script>
+<script src="kurobe-audio.js?v=5"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -887,8 +888,11 @@ function hitSpark(x,y,z,pal){
  add({kind:'flash',x,y,z,life:.08,size:4,pal});
 }
 function blast(type,x,y,z,s,pal,v=[0,0,0]){
- if(type==='small')explode(x,y,z,.6*s,pal,v);
- else if(type==='large'){
+ if(type==='small'){
+  explode(x,y,z,.6*s,pal,v);
+  const relative=new V3(x,y,z).applyMatrix4(camera.matrixWorldInverse);
+  engineAudio.playSmallBlast(relative.length(),relative.x,s);
+ }else if(type==='large'){
   explode(x,y,z,1.2*s,pal,v);
   for(let i=0;i<3;i++){const o=[rand(-7,7)*s,rand(-5,5)*s,rand(-7,7)*s];schedule(rand(.12,.5),()=>explode(x+o[0],y+o[1],z+o[2],rand(.4,.6)*s,pal))}
  }else{
@@ -1409,7 +1413,10 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const [id,channel] of [['masterVolume','master'],['engineVolume','engine'],['windVolume','wind'],['gunVolume','gun'],['missileVolume','missile']])$(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
+for(const channel of ['master','engine','wind','gun','missile','smallBlast']){
+ const id=channel+'Volume';
+ $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
+}
 document.addEventListener('visibilitychange',()=>{engineAudio.update({hidden:document.hidden});refreshAudioUI();});
 let paused=false;
 function flightPose(){

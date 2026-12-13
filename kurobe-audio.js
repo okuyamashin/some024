@@ -2,7 +2,7 @@
 // ホスト専用。明示的なミュート解除まではAudioContextも音源も作らない。
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
-  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;this.gunLevel=.65;this.missileLevel=.7;
+  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;this.gunLevel=.65;this.missileLevel=.7;this.smallBlastLevel=.8;
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -13,9 +13,12 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.wind=c.createGain();this.wind.gain.value=this.windLevel;
   this.gun=c.createGain();this.gun.gain.value=this.gunLevel;
   this.missile=c.createGain();this.missile.gain.value=this.missileLevel;
+  this.smallBlast=c.createGain();this.smallBlast.gain.value=this.smallBlastLevel;
   this.master=c.createGain();this.master.gain.value=this.masterLevel;
   this.gun.connect(this.master);
   this.missile.connect(this.master);
+  this.smallBlast.connect(this.master);
+  this.smallBlastSounds=Array.from({length:3},()=>this.createSmallBlastSound());
   this.missileSounds={release:this.createMissileSound('release'),ignition:this.createMissileSound('ignition')};
   // ミュート解除時に数種類だけ合成し、連射中はバッファを再利用する。
   this.gunSounds=Array.from({length:6},()=>this.createGunSound());
@@ -114,6 +117,38 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createSmallBlastSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=.68,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),noiseScale=Math.sqrt(rate/48000);
+  const sub=pole(38),low=pole(230),mid=pole(1150),high=pole(4100);
+  const bodyHz=63+Math.random()*12,scatterAt=.055+.035*Math.random();
+  let subBass=0,bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   subBass+=sub*(n-subBass);bass+=low*(n-bass);
+   body+=mid*(n-body);air+=high*(n-air);
+   // 最初の破裂に続き、少し遅れて破片の音が散る。低い響きだけ長く残す。
+   const u=t-scatterAt;
+   const crack=(air-body)*(4.2*Math.exp(-t/.021)+(u<0?0:1.45*Math.exp(-u/.024)));
+   const punch=(.85*Math.sin(tau*bodyHz*t)+.4*Math.sin(tau*137*t))*Math.exp(-t/.052);
+   const roar=4.8*(body-bass)*Math.exp(-t/.084)+7*(bass-subBass)*Math.exp(-t/.155);
+   const fade=Math.min(1,t/.0008,(duration-t)/.045);
+   data[i]=.95*fade*Math.tanh(crack+punch+roar);
+  }
+  return buffer;
+ }
+ playSmallBlast(distance,right,size=1){
+  if(!this.canPlayEffect()||!this.smallBlastLevel)return;
+  const c=this.ctx,source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();
+  const sounds=this.smallBlastSounds;
+  source.buffer=sounds[Math.floor(Math.random()*sounds.length)];
+  source.playbackRate.value=(.95+.1*Math.random())/Math.pow(size,.15);
+  // 遠い撃墜も連射音に埋もれないよう、距離による減衰は緩やかにする。
+  gain.gain.value=Math.min(1.25,Math.sqrt(size))/Math.hypot(1,distance/430);
+  pan.pan.value=.85*right/Math.max(distance,1);
+  source.connect(gain);gain.connect(pan);pan.connect(this.smallBlast);source.start();
+ }
  canPlayEffect(){
   return this.gateTarget&&this.masterLevel>0&&this.ctx.state==='running';
  }
@@ -170,6 +205,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   if(channel==='wind'){this.windLevel=level;if(this.ctx)this.wind.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='gun'){this.gunLevel=level;if(this.ctx)this.gun.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='missile'){this.missileLevel=level;if(this.ctx)this.missile.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
+  if(channel==='smallBlast'){this.smallBlastLevel=level;if(this.ctx)this.smallBlast.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='engine'){this.engineLevel=level;if(this.ctx)this.engine.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
  }
  update({speed=this.speed,bank=this.bank,turnRate=this.turnRate,paused=this.paused,hidden=this.hidden}={}){this.bank=Number.isFinite(bank)?bank:0;this.turnRate=Number.isFinite(turnRate)?turnRate:0;this.speed=Number.isFinite(speed)?speed:140;this.paused=!!paused;this.hidden=!!hidden;this.updateTone();this.syncGate();}
