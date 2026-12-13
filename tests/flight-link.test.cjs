@@ -50,3 +50,29 @@ test('remote page never runs independent steering and cannot locally override ho
  assert(html.includes('function setPause(v){if(remoteMode)return;'));
  assert(html.includes('player.obj.quaternion.fromArray(pose.q)'));
 });
+function enemy(id,x=0,hp=3,kind='small'){return {id,kind,pos:[x,50,100],q:[0,0,0,1],T:[0,0,-1],hp,max:kind==='boss'?160:3,r:kind==='boss'?26:2.6,s:200,v:20,time:1,hit:0};}
+function death(id,at=1){return {id,enemyId:id,at,kind:'small',pos:[0,50,100],velocity:[0,0,20],scale:1,pal:'fire'};}
+test('enemy packets reject invalid shapes, duplicate IDs and non-finite state',()=>{
+ const {api}=setup();const p={...pose(),simTime:1,enemies:[enemy(1)],deaths:[death(1)]};assert(api.validPose(p));
+ assert(!api.validPose({...p,enemies:[enemy(1),enemy(1)]}));
+ assert(!api.validPose({...p,enemies:[{...enemy(1),hp:NaN}]}));
+ assert(!api.validPose({...p,deaths:[{...death(1),pos:[NaN,0,0]}]}));
+});
+test('enemy interpolation preserves identity, spawn/despawn timing, HP and shortest quaternion path',()=>{
+ const {api}=setup();const a=[enemy(1,0),enemy(2,0)],b=[{...enemy(1,10,1),q:[0,0,0,-1]},enemy(3,10)];
+ const mid=api.interpolateEnemies(a,b,.5);assert.equal(mid.length,2);assert.equal(mid[0].id,1);assert.equal(mid[0].pos[0],5);assert.equal(mid[0].hp,3);assert.equal(mid[1].id,2);assert.equal(mid[0].q[3],1);
+ const end=api.interpolateEnemies(a,b,1);assert.equal(end[0].hp,1);assert.equal(end[1].id,3);
+});
+test('pause freezes enemy positions immediately and does not interpolate away host HP',()=>{
+ const {api}=setup(),buffer=api.createBuffer();buffer.push({...pose(0),simTime:1,enemies:[enemy(1,0)]},0);
+ buffer.push({...pose(1),simTime:1.1,enemies:[enemy(1,10)]},100);assert.equal(buffer.sample(130).enemies[0].pos[0],5);
+ buffer.push({...pose(2,true),simTime:1.2,enemies:[enemy(1,20,1)]},150);
+ assert.equal(buffer.sample(150).enemies[0].pos[0],20);assert.equal(buffer.sample(800).enemies[0].hp,1);
+});
+test('death events play once across repeated snapshots and ignore historical deaths on late join',()=>{
+ const {api}=setup(),tracker=api.createDeathTracker(),played=[];
+ tracker.consume({simTime:5,deaths:[death(1,1),death(2,4.9)]},d=>played.push(d.id));
+ tracker.consume({simTime:5.1,deaths:[death(1,1),death(2,4.9)]},d=>played.push(d.id));
+ tracker.consume({simTime:5.2,deaths:[death(2,4.9),death(3,5.15)]},d=>played.push(d.id));
+ assert.deepEqual(played,[2,3]);assert.equal(tracker.lastId,3);
+});

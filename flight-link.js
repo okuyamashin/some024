@@ -1,10 +1,36 @@
 'use strict';
-// 黒部峡谷ホスト → 銃座。敵・弾は送らず、飛行座標と姿勢だけを送る。
+// 黒部峡谷ホスト → 銃座。飛行座標・姿勢、敵機・ボス、撃墜イベントを送る。弾道は独立。
 (function(global){
  const VERSION=1,PREFIX='some024-flight-';
  const finite=Number.isFinite;
  function validVector(a,n){return Array.isArray(a)&&a.length===n&&a.every(finite);}
- function validPose(p){return p&&p.t==='pose'&&p.v===VERSION&&Number.isSafeInteger(p.seq)&&p.seq>=0&&typeof p.paused==='boolean'&&finite(p.s)&&finite(p.speed)&&finite(p.bank)&&finite(p.vx)&&finite(p.vy)&&validVector(p.pos,3)&&validVector(p.q,4)&&['T','Ts','R','U'].every(k=>validVector(p[k],3));}
+ function validEnemy(e){return e&&Number.isSafeInteger(e.id)&&e.id>0&&['small','large','boss'].includes(e.kind)&&validVector(e.pos,3)&&validVector(e.q,4)&&validVector(e.T,3)&&['hp','max','r','s','v','time','hit'].every(k=>finite(e[k]))&&e.max>0&&e.r>0&&(!e.spots||(Array.isArray(e.spots)&&e.spots.length<=16&&e.spots.every(p=>validVector(p,3))));}
+ function validDeath(d){return d&&Number.isSafeInteger(d.id)&&d.id>0&&Number.isSafeInteger(d.enemyId)&&['small','large','chain'].includes(d.kind)&&['fire','plasma','toxic'].includes(d.pal)&&finite(d.at)&&finite(d.scale)&&d.scale>0&&validVector(d.pos,3)&&validVector(d.velocity,3);}
+ function validPose(p){
+  const base=p&&p.t==='pose'&&p.v===VERSION&&Number.isSafeInteger(p.seq)&&p.seq>=0&&typeof p.paused==='boolean'&&finite(p.s)&&finite(p.speed)&&finite(p.bank)&&finite(p.vx)&&finite(p.vy)&&validVector(p.pos,3)&&validVector(p.q,4)&&['T','Ts','R','U'].every(k=>validVector(p[k],3));
+  if(!base)return false;
+  if(p.enemies!==undefined&&(!Array.isArray(p.enemies)||p.enemies.length>96||!p.enemies.every(validEnemy)||new Set(p.enemies.map(e=>e.id)).size!==p.enemies.length||!finite(p.simTime)))return false;
+  if(p.deaths!==undefined&&(!Array.isArray(p.deaths)||p.deaths.length>128||!p.deaths.every(validDeath)||!finite(p.simTime)))return false;
+  return true;
+ }
+ function interpolateQuaternion(a,b,u){
+  const sign=a.reduce((sum,v,i)=>sum+v*b[i],0)<0?-1:1;
+  const q=a.map((v,i)=>v+(sign*b[i]-v)*u),norm=Math.hypot(...q);
+  return norm>1e-8?q.map(v=>v/norm):b.slice();
+ }
+ function interpolateEnemies(a,b,u){
+  if(u>=1)return b;
+  const next=new Map(b.map(e=>[e.id,e]));
+  return a.map(e=>{
+   const f=next.get(e.id);if(!f||f.kind!==e.kind)return e;
+   return {...e,pos:e.pos.map((v,i)=>v+(f.pos[i]-v)*u),q:interpolateQuaternion(e.q,f.q,u),T:e.T.map((v,i)=>v+(f.T[i]-v)*u),s:e.s+(f.s-e.s)*u,time:e.time+(f.time-e.time)*u};
+  });
+ }
+ // 再送・補間・再接続で同じ撃墜イベントを繰り返し再生しない。
+ function createDeathTracker(){
+  let lastId=0;
+  return {consume(p,play){for(const event of p.deaths||[]){if(event.id<=lastId)continue;lastId=event.id;if(p.simTime-event.at<=.8&&p.simTime>=event.at)play(event);}},get lastId(){return lastId;}};
+ }
  function roomFromHash(hash=location.hash){const id=new URLSearchParams(hash.slice(1)).get('flight');return id&&/^[a-zA-Z0-9-]{1,128}$/.test(id)?id:null;}
  function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');}
  // 認証情報をコードへ含めないSTUN直接接続。
@@ -65,10 +91,10 @@
    const u=Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at||1)));
    const out={...b.pose};
    for(const key of ['pos','T','Ts','R','U'])out[key]=a.pose[key].map((v,i)=>v+(b.pose[key][i]-v)*u);
-   // Quaternionの同値表現q/-qを揃えてから正規化線形補間。
-   const sign=a.pose.q.reduce((sum,v,i)=>sum+v*b.pose.q[i],0)<0?-1:1;
-   const q=a.pose.q.map((v,i)=>v+(sign*b.pose.q[i]-v)*u),norm=Math.hypot(...q);
-   out.q=norm>1e-8?q.map(v=>v/norm):b.pose.q.slice();
+   out.q=interpolateQuaternion(a.pose.q,b.pose.q,u);
+   if(a.pose.enemies&&b.pose.enemies)out.enemies=interpolateEnemies(a.pose.enemies,b.pose.enemies,u);
+   if(a.pose.deaths&&b.pose.deaths)out.deaths=u<1?a.pose.deaths:b.pose.deaths;
+   if(finite(a.pose.simTime)&&finite(b.pose.simTime))out.simTime=a.pose.simTime+(b.pose.simTime-a.pose.simTime)*u;
    out.bank=a.pose.bank+Math.atan2(Math.sin(b.pose.bank-a.pose.bank),Math.cos(b.pose.bank-a.pose.bank))*u;
    for(const key of ['s','speed','vx','vy'])out[key]=a.pose[key]+(b.pose[key]-a.pose[key])*u;
    return out;
@@ -116,5 +142,5 @@
   onStatus('connecting');connect();
   return {sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }
- global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash};
+ global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker};
 })(window);

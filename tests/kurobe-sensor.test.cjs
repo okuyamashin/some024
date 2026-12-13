@@ -3,9 +3,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const original=read('kurobe3d.html'),copy=read('kurobe-sensor.html');
-test('copied flight, guns, enemy and missile simulation remain unchanged',()=>{
- const section=s=>s.slice(s.indexOf('function spawnEnemy('),s.indexOf('/* ---------- クリック'));
- assert(section(copy).length>10000);assert.equal(section(copy),section(original));
+test('flight steering stays unchanged and remote enemies are host-authoritative',()=>{
+ const section=s=>s.slice(s.indexOf('function steer('),s.indexOf('/* ---------- クリック'));
+ assert(section(copy).length>1000);assert.equal(section(copy),section(original));
+ assert(copy.includes('if(remoteMode){updateRemoteDemo(dt);return;}'));
+ assert(copy.includes('if(!remoteMode){e.hp--;e.hit=.06;}'));
+ assert(copy.includes("if(!remoteMode){t.hp-=t.kind==='boss'?14:99;t.hit=.1;}"));
  assert(copy.includes('o.visible=false;'));assert(copy.includes("view:'cockpit'"));
  assert(!copy.includes("seg('views'"));assert(!copy.includes("if(e.code==='KeyC')"));
 });
@@ -35,4 +38,16 @@ test('sensor controller drives 6x yaw and clamped pitch with independent axes',a
  for(let i=0;i<=120;i++){now=i*16;listeners.devicemotion({rotationRate:{alpha:60,beta:20,gamma:0}});look.advance(now);}
  assert.equal(look.pitch,Math.PI/4);assert(Math.abs(look.yaw)>2);assert.equal(listeners.deviceorientation,undefined);
  elements['#reset'].onclick();assert.equal(look.pitch,0);assert.equal(look.yaw,0);
+});
+test('remote reconciliation reuses models, applies HP and pose, removes despawns without extra explosions',()=>{
+ class Vec{constructor(){this.a=[0,0,0];}fromArray(a){this.a=a.slice();return this;}normalize(){return this;}copy(v){this.a=v.a.slice();return this;}}
+ const library={window:{}};vm.createContext(library);vm.runInContext(read('flight-link.js'),library);
+ const enemies=[],explosions=[],removed=[],elements={};let created=0;
+ const context={window:library.window,enemies,V3:Vec,$:id=>elements[id]||(elements[id]={style:{}}),spawnEnemy(kind){created++;enemies.push({kind,pos:new Vec(),obj:{position:new Vec(),quaternion:{fromArray(a){this.value=a.slice();}},userData:{mat:{emissive:{setRGB(){},setScalar(){}}}}}});},removeEnemy(i){removed.push(enemies[i].syncId);enemies.splice(i,1);},blast(...args){explosions.push(args);}};
+ vm.createContext(context);vm.runInContext(copy.slice(copy.indexOf('const remoteDeaths='),copy.indexOf('function applyRemotePose(')),context);
+ const packet={simTime:1,enemies:[{id:1,kind:'boss',pos:[1,2,3],q:[0,0,0,1],T:[0,0,-1],hp:100,max:160,r:26,s:100,v:0,time:1,hit:0}]};
+ context.packet=packet;vm.runInContext('applyRemoteEnemies(packet)',context);const model=enemies[0];assert.equal(created,1);assert.equal(model.hp,100);assert.equal(elements.boss.hidden,false);
+ packet.enemies[0]={...packet.enemies[0],pos:[4,5,6],hp:80};vm.runInContext('applyRemoteEnemies(packet)',context);assert.equal(enemies[0],model);assert.equal(model.hp,80);assert.deepEqual(model.pos.a,[4,5,6]);assert.equal(created,1);
+ context.packet={simTime:2,enemies:[],deaths:[{id:1,at:2,kind:'chain',pos:[4,5,6],scale:1.8,pal:'fire',velocity:[0,0,0]}]};
+ vm.runInContext('applyRemoteEnemies(packet);applyRemoteEnemies(packet)',context);assert.equal(enemies.length,0);assert.deepEqual(removed,[1]);assert.equal(explosions.length,1);assert.equal(explosions[0][0],'chain');assert.equal(elements.boss.hidden,true);
 });

@@ -124,7 +124,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 </details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=1"></script>
+<script src="flight-link.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -898,14 +898,17 @@ function keepAbove(v,m=CLEAR){const g=heightAt(v.x,v.z)+m;if(v.y<g)v.y=g;return 
 /* ---------- 自動デモ ---------- */
 const bullets=[],enemies=[];
 let spawnT=1.5,spawnCount=0,bossT=30;
+let nextEnemyId=1,nextDeathId=1;const enemyDeaths=[];
 function spawnEnemy(kind){
  const obj=enemyModel(kind);scene.add(obj);
- const e={kind,obj,t:0,hit:0,pos:new V3(),ph:rand(0,7)};
+ const e={id:nextEnemyId++,kind,obj,t:0,hit:0,pos:new V3(),ph:rand(0,7)};
  if(kind==='boss')Object.assign(e,{s:player.s+800,ox:0,oy:28,v:0,hp:160,max:160,r:26,ahead:380,fireT:3,smk:0,spots:Array.from({length:6},()=>new V3(rand(-6,6),rand(-1,6),rand(-24,24)))});
  else{const big=kind==='large';Object.assign(e,{s:player.s+950,ox0:rand(-50,50),ox:0,oy:rand(-10,18),v:big?rand(12,20):rand(20,38),hp:big?16:3,max:big?16:3,r:big?5:2.6,amp:rand(4,14)})}
  enemies.push(e);
 }
-function removeEnemy(i){const e=enemies[i];scene.remove(e.obj);e.obj.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});enemies.splice(i,1)}
+function removeEnemy(i){const e=enemies[i];
+ if(e.hp<=0){const velocity=e.T.clone().multiplyScalar(e.kind==='boss'?0:-e.v);enemyDeaths.push({id:nextDeathId++,enemyId:e.id,at:simT,kind:e.kind==='boss'?'chain':e.kind,pos:e.pos.toArray(),velocity:velocity.toArray(),scale:e.kind==='boss'?1.8:1,pal:opt.pal});}
+ scene.remove(e.obj);e.obj.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});enemies.splice(i,1)}
 /* ---------- ボスの演出：煙突の煙、損傷の火と黒煙、砲塔の旋回と砲撃 ---------- */
 const bossShots=[];
 function bossFx(e,dt){
@@ -1331,12 +1334,14 @@ let last=performance.now(),fpsT=0,frames=0,fps=0;
 let paused=false;
 function flightPose(){
  if(!PATH)return null;
- $('flightTelemetry').textContent=`XYZ ${player.pos.toArray().map(v=>v.toFixed(1)).join(', ')} m · ${paused?'一時停止':'飛行中'}`;
- return {pos:player.pos.toArray(),q:player.obj.quaternion.toArray(),T:player.T.toArray(),Ts:player.Ts.toArray(),R:player.R.toArray(),U:player.U.toArray(),bank:player.bank,s:player.s,speed:opt.speed,vx:player.vx,vy:player.vy,paused};
+ $('flightTelemetry').textContent=`XYZ ${player.pos.toArray().map(v=>v.toFixed(1)).join(', ')} m · 敵 ${enemies.length}機 · 撃墜 ${nextDeathId-1} · ${paused?'一時停止':'飛行中'}`;
+ while(enemyDeaths.length&&(simT-enemyDeaths[0].at>8||enemyDeaths.length>128))enemyDeaths.shift();
+ const syncedEnemies=enemies.filter(e=>e.T).map(e=>({id:e.id,kind:e.kind,pos:e.pos.toArray(),q:e.obj.quaternion.toArray(),T:e.T.toArray(),hp:e.hp,max:e.max,r:e.r,s:e.s,v:e.v,time:e.t,hit:e.hit,...(e.spots?{spots:e.spots.map(p=>p.toArray())}:{})}));
+ return {enemies:syncedEnemies,deaths:enemyDeaths.slice(),simTime:simT,deathSerial:nextDeathId-1,pos:player.pos.toArray(),q:player.obj.quaternion.toArray(),T:player.T.toArray(),Ts:player.Ts.toArray(),R:player.R.toArray(),U:player.U.toArray(),bank:player.bank,s:player.s,speed:opt.speed,vx:player.vx,vy:player.vy,paused};
 }
 const flightHost=window.FlightLink.createHost({getPose:flightPose,
  onStatus:state=>{
-  $('flightStatus').textContent=({connecting:'接続を準備中…',waiting:'QRをスマホで読み取ってください',linked:'銃座に接続済み · 位置・姿勢を同期中',error:'接続を再試行しています…',unavailable:'接続ライブラリを読み込めませんでした'})[state]||state;
+  $('flightStatus').textContent=({connecting:'接続を準備中…',waiting:'QRをスマホで読み取ってください',linked:'銃座に接続済み · 位置・姿勢・敵機を同期中',error:'接続を再試行しています…',unavailable:'接続ライブラリを読み込めませんでした'})[state]||state;
  },
  onUrl:url=>{
   $('flightUrl').href=url;$('flightUrlText').textContent=url;

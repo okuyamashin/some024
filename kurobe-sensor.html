@@ -118,7 +118,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <details id="sensorPanel" class="g" open><summary>見回し操作 <span id="lookReadout">左右6倍 · 仰角0〜45°</span></summary><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>左右軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · FLIGHT v1</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=1"></script>
+<script src="flight-link.js?v=2"></script>
 <script src="sensor-look.js?v=3"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1060,7 +1060,7 @@ function updateMissiles(dt){
   let boom=false;
   if(alive&&m.pos.distanceTo(t.pos)<(t.r?t.r+3:7)){boom=true;
    if(t.dead!==undefined){t.dead=.001;t.obj.userData.yaw.visible=false;blast('large',t.pos.x,t.pos.y,t.pos.z,1,opt.pal)}
-   else{t.hp-=t.kind==='boss'?14:99;t.hit=.1;explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
+   else{if(!remoteMode){t.hp-=t.kind==='boss'?14:99;t.hit=.1;}explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
   else if(m.pos.y<heightAt(m.pos.x,m.pos.z)){boom=true;explode(m.pos.x,heightAt(m.pos.x,m.pos.z)+1,m.pos.z,.6,opt.pal)}
   else if(m.age>9){boom=true;explode(m.pos.x,m.pos.y,m.pos.z,.4,opt.pal)}
   if(boom){if(t&&t.locked)t.locked--;scene.remove(m.obj);missiles.splice(i,1)}
@@ -1077,6 +1077,7 @@ function drawLock(){
  el.classList.toggle('on',t.locked>0);
 }
 function updateDemo(dt){
+ if(remoteMode){updateRemoteDemo(dt);return;}
  player.fire-=dt;spawnT-=dt;bossT-=dt;
  const boss=enemies.find(e=>e.kind==='boss');
  if(bossT<=0&&!boss){spawnEnemy('boss');bossT=34}
@@ -1100,6 +1101,14 @@ function updateDemo(dt){
   if(e.s<player.s-60)removeEnemy(i);
  }
  if(!enemies.some(e=>e.kind==='boss'))$('boss').hidden=true;
+ updateWeaponVisuals(dt);
+}
+function updateRemoteDemo(dt){
+ player.fire-=dt;
+ for(const e of enemies)if(e.kind==='boss')bossFx(e,dt);
+ updateWeaponVisuals(dt);
+}
+function updateWeaponVisuals(dt){
  updateBossShots(dt);
  updateAA(dt);updateMissiles(dt);
  // 狙う敵：前方で一番近いもの
@@ -1119,7 +1128,7 @@ function updateDemo(dt){
    // 弾の通り道（線分）と敵の中心との距離で当たり判定（速い弾のすり抜け防止）
    const E=e.pos,sx=b.x-px,sy=b.y-py,sz=b.z-pz,ll=sx*sx+sy*sy+sz*sz||1;let u=((E.x-px)*sx+(E.y-py)*sy+(E.z-pz)*sz)/ll;u=clamp(u,0,1);
    const dx=px+sx*u-E.x,dy=py+sy*u-E.y,dz=pz+sz*u-E.z;
-   if(dx*dx+dy*dy+dz*dz<e.r*e.r){e.hp--;e.hit=.06;hitSpark(px+sx*u,py+sy*u,pz+sz*u,opt.pal);hit=true;break}
+   if(dx*dx+dy*dy+dz*dz<e.r*e.r){if(!remoteMode){e.hp--;e.hit=.06;}hitSpark(px+sx*u,py+sy*u,pz+sz*u,opt.pal);hit=true;break}
   }
   if(!hit&&b.y<heightAt(b.x,b.z)){hitSpark(b.x,heightAt(b.x,b.z)+.5,b.z,'fire');hit=true}
   if(hit||b.age>1.6)bullets.splice(i,1);
@@ -1329,18 +1338,37 @@ if(remoteMode){
  $('flightRemote').hidden=false;$('pauseBtn').disabled=true;$('pauseBtn').textContent='ポーズはホストで操作';
  flightReceiver=window.FlightLink.createClient(flightRoom,{onStatus:state=>{remoteConnection=state;}});
 }
+const remoteDeaths=window.FlightLink.createDeathTracker();
+function applyRemoteEnemies(pose){
+ if(!Array.isArray(pose.enemies))return;
+ const ids=new Set(pose.enemies.map(e=>e.id));
+ for(let i=enemies.length-1;i>=0;i--)if(!ids.has(enemies[i].syncId))removeEnemy(i);
+ const byId=new Map(enemies.map(e=>[e.syncId,e]));
+ for(const state of pose.enemies){
+  let e=byId.get(state.id);
+  if(!e){spawnEnemy(state.kind);e=enemies[enemies.length-1];e.syncId=state.id;}
+  e.pos.fromArray(state.pos);e.obj.position.copy(e.pos);e.obj.quaternion.fromArray(state.q);e.T=new V3().fromArray(state.T).normalize();
+  Object.assign(e,{hp:state.hp,max:state.max,r:state.r,s:state.s,v:state.v,t:state.time,hit:state.hit});
+  if(state.spots)e.spots=state.spots.map(p=>new V3().fromArray(p));
+  if(e.kind==='boss')e.obj.userData.mat.emissive.setRGB(e.hit>0?.1:0,e.hit>0?.05:0,0);
+  else e.obj.userData.mat.emissive.setScalar(e.hit>0?1:0);
+ }
+ const boss=enemies.find(e=>e.kind==='boss');$('boss').hidden=!boss;if(boss)$('bossBar').style.width=(boss.hp/boss.max*100)+'%';
+ remoteDeaths.consume(pose,event=>{blast(event.kind,...event.pos,event.scale,event.pal,event.velocity);});
+}
 function applyRemotePose(pose){
  if(!remoteHasPose){initialHeading=Math.atan2(pose.T[0],-pose.T[2]);remoteHasPose=true;}
  player.pos.fromArray(pose.pos);player.obj.position.copy(player.pos);player.obj.quaternion.fromArray(pose.q);player.obj.updateMatrixWorld();
  for(const key of ['T','Ts','R','U'])player[key].fromArray(pose[key]).normalize();
  for(const key of ['bank','s','vx','vy'])player[key]=pose[key];opt.speed=pose.speed;
+ applyRemoteEnemies(pose);
  paused=pose.paused;$('pauseTag').hidden=!paused;$('pauseTag').textContent='ホスト一時停止中';
- $('remotePose').textContent=`受信 #${pose.seq} · XYZ ${pose.pos.map(v=>v.toFixed(1)).join(', ')} m`;
+ $('remotePose').textContent=`受信 #${pose.seq} · XYZ ${pose.pos.map(v=>v.toFixed(1)).join(', ')} m · 敵 ${enemies.length}機 · 撃墜 ${pose.deathSerial||0}`;
 }
 function updateRemote(now){
  const pose=flightReceiver.sample(now),fresh=flightReceiver.fresh(now);
  if(pose)applyRemotePose(pose);
- $('remoteStatus').textContent=!fresh?(remoteHasPose?'通信待ち · 最後に受信した位置で停止中':'ホストの位置を受信しています…'):pose.paused?'同期中 · ホスト一時停止':'同期中 · ホストの位置・姿勢を追従';
+ $('remoteStatus').textContent=!fresh?(remoteHasPose?'通信待ち · 最後に受信した位置で停止中':'ホストの位置を受信しています…'):pose.paused?'同期中 · ホスト一時停止':'同期中 · 位置・姿勢・敵機を追従';
  return !!pose&&fresh&&!pose.paused;
 }
 function setPause(v){if(remoteMode)return;paused=v;const b=$('pauseBtn');b.setAttribute('aria-pressed',String(v));
