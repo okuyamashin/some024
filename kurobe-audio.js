@@ -3,11 +3,15 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
   this.flybys=new Map();this.flybyPreview=null;
   this.flybyTypes={
-   small:{channel:'smallFlyby',range:300,limit:4,falloff:75,shift:.32,speed:190,offset:18,side:1},
-   large:{channel:'largeFlyby',range:450,limit:2,falloff:125,shift:.24,speed:180,offset:26,side:1}
+   small:{channel:'smallFlyby',range:300,limit:4,falloff:75,shift:.32,speed:190,offset:18,side:1,
+    gain:1.45,response:.035,cutoff:near=>750+3500*near},
+   large:{channel:'largeFlyby',range:450,limit:2,falloff:125,shift:.24,speed:180,offset:26,side:1,
+    gain:1.5,response:.065,cutoff:near=>380+2400*near*near},
+   boss:{channel:'bossFlyby',range:900,limit:1,falloff:325,shift:.17,speed:225,offset:60,side:1,
+    gain:1.55,response:.12,cutoff:near=>300+1650*near*near}
   };
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
@@ -70,14 +74,23 @@ window.FlightEngineAudio=class FlightEngineAudio{
  }
  createFlybySound(kind){
   // 機種ごとに波形を共有し、再生速度と位置は機体ごとに変える。
-  const rate=16000,length=2*rate,overlap=.05*rate,tau=2*Math.PI;
+  const rate=16000,length=(kind==='boss'?4:2)*rate,overlap=.05*rate,tau=2*Math.PI;
   const buffer=this.ctx.createBuffer(1,length,rate),data=buffer.getChannelData(0);
   let low=0,high=0,pressure=0;
   for(let i=0;i<length+overlap;i++){
    const t=i/rate,n=Math.random()*2-1;
    low+=.1*(n-low);high+=.67*(n-high);
    let sample;
-   if(kind==='large'){
+   if(kind==='boss'){
+    // 前方に留まる間もゆっくりうねる多発機の低音。中低域に機関の倍音を残す。
+    const a=tau*39*t,b=tau*39.75*t,c=tau*43.25*t;
+    const engines=.22*Math.sin(a)+.17*Math.sin(b)+.16*Math.sin(c)+.19*Math.sin(2*b);
+    const metal=.16*Math.sin(3*a)+.115*Math.sin(4*c)+.07*Math.sin(6*b);
+    const pulse=.86+.1*Math.sin(tau*6*t)+.08*Math.sin(tau*1.25*t);
+    pressure+=.011*(n-pressure);
+    const rush=(2.15*(low-pressure)+.36*(high-low))*(1+.22*Math.sin(tau*.5*t));
+    sample=.94*Math.tanh((engines+metal)*pulse+rush);
+   }else if(kind==='large'){
     // 少し回転のずれた二基の唸りと、翼が空気を押す低い風圧音。
     const a=tau*57*t,b=tau*59*t;
     const engines=.23*(Math.sin(a)+Math.sin(b))+.16*(Math.sin(2*a)+Math.sin(2*b))+.105*Math.sin(3*a)+.085*Math.sin(4*b);
@@ -113,7 +126,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   source.buffer=type.buffer;source.loop=true;
   filter.type='lowpass';filter.Q.value=.55;gain.gain.value=0;
   source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this[type.channel]);
-  source.start(0,Math.random()*2);
+  source.start(0,Math.random()*source.buffer.duration);
   const voice={source,filter,gain,pan,distance:null};
   this.flybys.set(id,voice);
   return voice;
@@ -156,7 +169,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
    if(!nearby.some(e=>e.id===id))this.stopFlyby(id,voice);
   }
   for(const e of nearby){
-   const type=this.flybyTypes[e.kind],large=e.kind==='large';
+   const type=this.flybyTypes[e.kind];
    const v=this.flybys.get(e.id)||this.startFlyby(e.id,e.kind);
    // 距離の変化から接近速度を求め、すれ違う瞬間に滑らかに音程を下げる。
    const closing=e.closing??(v.distance!==null&&dt>0?(v.distance-e.distance)/dt:0);
@@ -164,9 +177,9 @@ window.FlightEngineAudio=class FlightEngineAudio{
    const pitch=1+type.shift*Math.tanh(closing/185);
    const near=(1-e.distance/type.range)/Math.hypot(1,e.distance/type.falloff);
    v.source.playbackRate.setTargetAtTime(pitch,t,.04);
-   v.filter.frequency.setTargetAtTime(large?380+2400*near*near:750+3500*near,t,.04);
+   v.filter.frequency.setTargetAtTime(type.cutoff(near),t,.04);
    v.pan.pan.setTargetAtTime(.94*e.right/Math.max(5,e.distance),t,.025);
-   v.gain.gain.setTargetAtTime((large?1.5:1.45)*near,t,large ? .065 : .035);
+   v.gain.gain.setTargetAtTime(type.gain*near,t,type.response);
   }
  }
  createRumbleSound(){
