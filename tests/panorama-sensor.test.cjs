@@ -4,31 +4,34 @@ const fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../panorama-sensor.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 function setup(){
  let now=0;const elements={},listeners={};
- const context=vm.createContext({document:{querySelector:id=>elements[id]||(elements[id]={checked:true,getContext:()=>null}),addEventListener(){}},window:{addEventListener:(name,fn)=>listeners[name]=fn},performance:{now:()=>now}});
+ const context=vm.createContext({document:{querySelector:id=>elements[id]||(elements[id]={getContext:()=>null}),addEventListener(){}},window:{addEventListener:(name,fn)=>listeners[name]=fn},performance:{now:()=>now}});
  vm.runInContext(source,context);vm.runInContext('sensor=true',context);
- return {elements,read:s=>vm.runInContext(s,context),at:t=>{now=t;},orient:a=>listeners.deviceorientation({alpha:a,beta:90,gamma:0}),motion:(r=0,a=0,gravityOnly=false)=>listeners.devicemotion({rotationRate:{alpha:r,beta:0,gamma:0},acceleration:gravityOnly?null:{x:a,y:0,z:0},accelerationIncludingGravity:{x:0,y:0,z:9.81}})};
+ return {listeners,read:s=>vm.runInContext(s,context),at:t=>{now=t;},step:t=>{now=t;vm.runInContext(`advance(${t})`,context);},motion:(r=0,up=[0,9.81,0])=>listeners.devicemotion({rotationRate:{alpha:0,beta:0,gamma:r},acceleration:{x:0,y:0,z:0},accelerationIncludingGravity:{x:up[0],y:up[1],z:up[2]}})};
 }
-test('locks after quiet dwell, ignores heading drift, resumes without a jump at 4x',()=>{
- const s=setup();s.motion();s.orient(0);s.at(100);s.motion();s.orient(1);
- assert(Math.abs(s.read('yaw*180/Math.PI')+4)<1e-8);
- s.at(350);s.motion();assert.equal(s.read('locked'),true);
- const frozen=s.read('yaw');s.orient(20);assert.equal(s.read('yaw'),frozen);
- s.at(400);s.motion(2);s.orient(22);assert.equal(s.read('yaw'),frozen);
- s.orient(23);assert(Math.abs(s.read('yaw*180/Math.PI')+8)<1e-8);
+test('uses angular rate only and accelerates smoothly instead of matching heading',()=>{
+ const s=setup();assert.equal(s.listeners.deviceorientation,undefined);s.motion(20);assert.equal(s.read('yaw'),0);
+ s.step(16);assert(s.read('viewSpeed')>0);assert(s.read('viewSpeed')<s.read('targetSpeed'));
+ for(let t=32;t<=1000;t+=16){s.at(t);s.motion(20);s.step(t);}
+ assert(s.read('yaw*180/Math.PI')>65);assert(s.read('yaw*180/Math.PI')<80);
 });
-test('slow deliberate rotation does not enter lock; hysteresis avoids flicker',()=>{
- const s=setup();for(let t=0;t<1000;t+=50){s.at(t);s.motion(.3);}assert.equal(s.read('locked'),false);
- for(let t=1000;t<=1400;t+=50){s.at(t);s.motion();}assert.equal(s.read('locked'),true);
- s.at(1450);s.motion(.3);assert.equal(s.read('locked'),true);
- s.at(1500);s.motion(.6);assert.equal(s.read('locked'),false);
+test('stopping decelerates and settles without continuing drift',()=>{
+ const s=setup();s.motion(20);for(let t=16;t<=320;t+=16){s.at(t);s.motion(20);s.step(t);}
+ const speed=s.read('viewSpeed');s.at(336);s.motion(0);s.step(336);assert(s.read('viewSpeed')>0);assert(s.read('viewSpeed')<speed);
+ for(let t=352;t<=2000;t+=16){s.at(t);s.motion(0);s.step(t);}assert.equal(s.read('viewSpeed'),0);
+ const angle=s.read('yaw');for(let t=2016;t<2500;t+=16){s.at(t);s.motion(.05);s.step(t);}assert.equal(s.read('yaw'),angle);
 });
-test('missing motion data preserves orientation fallback, stale lock cannot jump',()=>{
- const s=setup();s.orient(0);s.motion(null);s.orient(2);assert(Math.abs(s.read('yaw*180/Math.PI')+8)<1e-8);
- s.motion();s.at(350);s.motion();s.orient(20);const before=s.read('yaw');
- s.at(1000);s.orient(50);assert.equal(s.read('yaw'),before);assert.equal(s.read('locked'),false);
+test('portrait and landscape use gravity to select the vertical rotation axis',()=>{
+ const s=setup();s.motion(20);const portrait=s.read('targetSpeed');
+ s.listeners.orientationchange();
+ s.listeners.devicemotion({rotationRate:{alpha:0,beta:20,gamma:0},accelerationIncludingGravity:{x:9.81,y:0,z:0}});
+ assert(Math.abs(s.read('targetSpeed')-portrait)<1e-10);
 });
-test('gravity-only acceleration and disabling static lock',()=>{
- const s=setup();for(let t=0;t<=400;t+=50){s.at(t);s.motion(0,0,true);}assert.equal(s.read('locked'),true);
- s.elements['#stabilize'].checked=false;s.elements['#stabilize'].onchange();assert.equal(s.read('locked'),false);
- s.orient(0);s.orient(5);assert(Math.abs(s.read('yaw*180/Math.PI')+20)<1e-8);
+test('stale or missing rate data stops rotation; resume never integrates hidden time',()=>{
+ const s=setup();s.motion(20);s.step(100);s.step(1000);assert.equal(s.read('viewSpeed'),0);const angle=s.read('yaw');
+ s.at(1010);s.motion(0);s.step(1020);assert.equal(s.read('yaw'),angle);
+ s.listeners.devicemotion({rotationRate:null});assert.equal(s.read('targetSpeed'),0);assert.equal(s.read('motionReady'),false);
+});
+test('smoothing integrates consistently at different frame rates',()=>{
+ function run(dt){const s=setup();s.motion(20);for(let t=dt;t<=960;t+=dt){s.at(t);s.motion(20);s.step(t);}return s.read('yaw');}
+ assert(Math.abs(run(16)-run(32))<1e-8);
 });

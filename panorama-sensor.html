@@ -7,79 +7,64 @@
 *{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
-<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 左右90° → 360°</p><p id="readout">方位 000°</p></header>
+<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><label><input id="stabilize" type="checkbox" checked> 静止時に固定</label><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
-let yaw=0,lastHeading=null,sensor=false,lastEvent=0,drag=null;
-const stabilize=document.querySelector('#stabilize');
-let lastMotion=-Infinity,quietSince=null,locked=false,gravityBaseline=null,motionReady=false;
-function resetMotion(){lastHeading=null;lastMotion=-Infinity;quietSince=null;locked=false;gravityBaseline=null;motionReady=false;}
+let yaw=0,sensor=false,lastEvent=-Infinity,drag=null;
+let targetSpeed=0,viewSpeed=0,lastFrame=null,up=[0,1,0],motionReady=false;
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function resetMotion(){targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;up=[0,1,0];}
 function vector(value,axes){return value&&axes.every(k=>Number.isFinite(value[k]))?axes.map(k=>value[k]):null;}
 function motion(e){
  if(!sensor)return;
- const now=performance.now(),rate=vector(e.rotationRate,['alpha','beta','gamma']);
- const linear=vector(e.acceleration,['x','y','z']),gravity=vector(e.accelerationIncludingGravity,['x','y','z']);
- if(!rate||(!linear&&!gravity)){if(motionReady)resetMotion();return;}
- const gap=now-lastMotion;
- if(gap>500){quietSince=null;locked=false;lastHeading=null;gravityBaseline=null;}
- lastMotion=now;motionReady=true;
- let accel;
- if(linear)accel=Math.hypot(...linear);
- else{
-  // 重力込みしか得られない端末では、低域通過した重力ベクトルとの差を使う。
-  if(!gravityBaseline)gravityBaseline=gravity.slice();
-  accel=Math.hypot(...gravity.map((v,i)=>v-gravityBaseline[i]));
-  const weight=1-Math.exp(-Math.min(gap,100)/500);
-  gravityBaseline=gravity.map((v,i)=>gravityBaseline[i]+weight*(v-gravityBaseline[i]));
+ const rate=vector(e.rotationRate,['beta','gamma','alpha']);
+ if(!rate){targetSpeed=0;motionReady=false;return;}
+ const now=performance.now(),gap=now-lastEvent;
+ if(gap>250){viewSpeed=0;targetSpeed=0;lastFrame=now;}
+ // 加速度から鉛直軸を求める。磁北や方位角は読み込まない。
+ const gravity=vector(e.accelerationIncludingGravity,['x','y','z']);
+ const linear=vector(e.acceleration,['x','y','z']);
+ if(gravity){
+  const g=gravity.map((v,i)=>v-(linear?linear[i]:0)),length=Math.hypot(...g);
+  if(length>7&&length<12){
+   const weight=Number.isFinite(gap)&&gap<250?1-Math.exp(-gap/200):1;
+   const blended=g.map((v,i)=>up[i]*(1-weight)+v/length*weight);
+   const norm=Math.hypot(...blended);if(norm>.1)up=blended.map(v=>v/norm);
+  }
  }
- const speed=Math.hypot(...rate);
- if(!stabilize.checked){quietSince=null;locked=false;return;}
- if(locked){
-  if(speed>.5||accel>.25){locked=false;quietSince=null;lastHeading=null;}
- }else if(speed<.22&&accel<.12){
-  if(quietSince===null)quietSince=now;
-  if(now-quietSince>=350){locked=true;lastHeading=null;}
- }else quietSince=null;
+ lastEvent=now;motionReady=true;
+ // 端末の3軸の角速度を鉛直軸へ射影。縦持ち・横持ちとも同じ操作。
+ const speed=rate.reduce((sum,v,i)=>sum+v*up[i],0);
+ // ごく小さいノイズは連続的なデッドゾーンで落とす。
+ const effective=Math.sign(speed)*Math.max(0,Math.abs(speed)-.12);
+ targetSpeed=Math.max(-720,Math.min(720,effective*4))*Math.PI/180;
+}
+function advance(now){
+ if(lastFrame===null){lastFrame=now;return;}
+ const elapsed=(now-lastFrame)/1000;lastFrame=now;
+ if(elapsed<=0)return;
+ if(elapsed>.25){viewSpeed=0;targetSpeed=0;return;}
+ if(!sensor||!motionReady||now-lastEvent>250)targetSpeed=0;
+ // 速度を約90msで目標へ近づける。積分も解析式で行い描画間隔に依存させない。
+ const tau=.09,decay=Math.exp(-elapsed/tau),previous=viewSpeed;
+ viewSpeed=targetSpeed+(previous-targetSpeed)*decay;
+ yaw=wrap(yaw+targetSpeed*elapsed+(previous-targetSpeed)*tau*(1-decay));
+ if(Math.abs(viewSpeed)<.0001&&targetSpeed===0)viewSpeed=0;
+ if(sensor)status.textContent=!motionReady||now-lastEvent>500?'回転速度を受信できていません。センサー許可を確認してください。':Math.abs(viewSpeed)<.005?'停止中 · 回転速度で操作':'旋回中 · 回す速さで加速・減速';
 }
 window.addEventListener('devicemotion',motion);
-stabilize.onchange=resetMotion;
-const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-// DeviceOrientation の Z-X-Y 回転から、スマホ背面が向く水平方位を求める。
-// 縦持ち・横持ちとも背面の方向を使うため、画面の回転角には依存しない。
-function heading(alpha,beta,gamma){
- const a=alpha*Math.PI/180,b=beta*Math.PI/180,g=gamma*Math.PI/180;
- const x=-Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g);
- const y=-Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g);
- return Math.hypot(x,y)<.15?null:Math.atan2(x,y);
-}
-function orientation(e){
- if(!sensor||![e.alpha,e.beta,e.gamma].every(Number.isFinite))return;
- lastEvent=performance.now();
- const h=heading(e.alpha,e.beta,e.gamma);
- if(h===null){lastHeading=null;status.textContent='スマホを起こしてください。平置きでは左右の向きを測れません。';return;}
- const fresh=performance.now()-lastMotion<=500;
- if(locked&&!fresh){locked=false;quietSince=null;lastHeading=null;}
- if(stabilize.checked&&locked&&fresh){lastHeading=null;status.textContent='静止中 · 視点を固定しています。';return;}
- if(lastHeading!==null)yaw=wrap(yaw+wrap(h-lastHeading)*4);
- lastHeading=h;
- status.textContent=!stabilize.checked?'静止時の固定はオフ · 4倍旋回':fresh?'動作中 · 4倍旋回（静止すると固定）':'4倍旋回 · 静止判定用の加速度・回転速度を受信できていません。';
-}
-window.addEventListener('deviceorientation',orientation);
 document.querySelector('#start').onclick=async()=>{
  const button=document.querySelector('#start');button.disabled=true;
  try{
   if(!window.isSecureContext)throw Error('センサーにはHTTPSまたはlocalhostでの接続が必要です。');
-  if(!window.DeviceOrientationEvent)throw Error('このブラウザは姿勢センサーに対応していません。ドラッグで確認できます。');
-  // 両方の許可要求を、ボタン操作から直接開始する。
-  const orientationPermission=typeof DeviceOrientationEvent.requestPermission==='function'?DeviceOrientationEvent.requestPermission():Promise.resolve('granted');
-  const motionPermission=window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'?DeviceMotionEvent.requestPermission():Promise.resolve('granted');
-  const results=await Promise.allSettled([orientationPermission,motionPermission]);
-  if(results[0].status!=='fulfilled'||results[0].value!=='granted')throw Error('姿勢センサーが許可されませんでした。ブラウザの設定を確認してください。');
-  sensor=true;resetMotion();lastEvent=performance.now();status.textContent=results[1].status==='fulfilled'&&results[1].value==='granted'?'センサーの受信を待っています…':'動作センサーが許可されていません。静止固定なしで旋回します。';button.textContent='センサー再接続';
+  if(!window.DeviceMotionEvent)throw Error('このブラウザでは回転速度を利用できません。ドラッグで確認できます。');
+  const result=typeof DeviceMotionEvent.requestPermission==='function'?await DeviceMotionEvent.requestPermission():'granted';
+  if(result!=='granted')throw Error('動作センサーが許可されませんでした。ブラウザの設定を確認してください。');
+  sensor=true;resetMotion();status.textContent='回転速度の受信を待っています…';button.textContent='センサー再接続';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 };
 document.querySelector('#reset').onclick=()=>{yaw=0;resetMotion();};
@@ -109,7 +94,7 @@ else{
  const p=gl.getAttribLocation(program,'p');gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,2,gl.FLOAT,false,0,0);
  // 横360度・縦180度の正距円筒画像。外部画像やライブラリは不要。
  const map=document.createElement('canvas');map.width=2048;map.height=1024;const c=map.getContext('2d');
- // 大陸は見回しの目印用の概形。球面を逆投影して海・陸・陰影を描く。
+ // 大陸は見回しの目印用の概形。
  const continents=[
  [[-168,70],[-140,72],[-125,60],[-110,55],[-95,50],[-60,55],[-53,45],[-80,25],[-88,20],[-100,15],[-115,30],[-125,48],[-150,60]],
  [[-81,12],[-65,10],[-48,-3],[-35,-8],[-42,-23],[-54,-35],[-68,-55],[-75,-40],[-80,-15]],
@@ -144,11 +129,11 @@ else{
  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  const yawUniform=gl.getUniformLocation(program,'yaw'),aspectUniform=gl.getUniformLocation(program,'aspect');
  function frame(){
+  advance(performance.now());
   const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
   gl.uniform1f(yawUniform,yaw);gl.uniform1f(aspectUniform,w/h);gl.drawArrays(gl.TRIANGLES,0,6);
-  readout.textContent='方位 '+String(Math.round((yaw*180/Math.PI+360)%360)%360).padStart(3,'0')+'° · 上下60° / 左右'+(2*Math.atan(w/h*Math.tan(Math.PI/6))*180/Math.PI).toFixed(0)+'°';
-  if(sensor&&performance.now()-lastEvent>4000)status.textContent='センサー値が届きません。端末の許可設定を確認するか、ドラッグで操作してください。';
+  readout.textContent='旋回 '+String(Math.round((yaw*180/Math.PI+360)%360)%360).padStart(3,'0')+'° · 上下60° / 左右'+(2*Math.atan(w/h*Math.tan(Math.PI/6))*180/Math.PI).toFixed(0)+'°';
   requestAnimationFrame(frame);
  }
  frame();
