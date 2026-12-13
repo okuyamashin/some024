@@ -177,10 +177,12 @@ async function listenOnce(){
 }
 
 // ---- 聞き取った文の読み取り ----
-const OK_RE=/\b(ok|okay|o\.?k\.?|okey|oh ?kay)\b|オーケー|おーけー|ＯＫ/i;
+// 先へ進む言葉。OK のほか go / go ahead / yes / move on / advance / proceed も受け付ける。
+// 撤退の判定を先にするので「go back」は撤退になる。
+const OK_RE=/\b(ok|okay|o\.?k\.?|okey|oh ?kay|go|go ahead|yes|yeah|yep|move on|advance|proceed)\b|オーケー|おーけー|ＯＫ/i;
 // retreat は「treat」「re treat」「we treat」などに聞き間違えられやすいので広めに受ける
-const RETREAT_RE=/\b(retreat|retreats|re ?treat|we treat|treat|retrieve|return|go back|pull back|withdraw)\b|リトリート/i;
-const isOk=t=>OK_RE.test(t)?true:null;
+const RETREAT_RE=/\b(retreat|retreats|re ?treat|we treat|treat|retrieve|return|go back|go home|come home|head home|pull back|withdraw)\b|リトリート/i;
+const isOk=t=>OK_RE.test(t)&&!RETREAT_RE.test(t)?true:null;   // 「go back」で投下などが進まないように
 const okOrRetreat=t=>RETREAT_RE.test(t)?'retreat':OK_RE.test(t)?'ok':null;
 const onlyRetreat=t=>RETREAT_RE.test(t)?'retreat':null;
 function yesNo(t){
