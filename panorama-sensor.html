@@ -7,38 +7,27 @@
 *{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
-<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
+<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 縦持ち専用 · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
 let yaw=0,sensor=false,lastEvent=-Infinity,drag=null;
-let targetSpeed=0,viewSpeed=0,lastFrame=null,up=[0,1,0],motionReady=false;
+let targetSpeed=0,viewSpeed=0,lastFrame=null,motionReady=false;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-function resetMotion(){targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;up=[0,1,0];}
-function vector(value,axes){return value&&axes.every(k=>Number.isFinite(value[k]))?axes.map(k=>value[k]):null;}
+function resetMotion(){targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;}
 function motion(e){
  if(!sensor)return;
- const rate=vector(e.rotationRate,['beta','gamma','alpha']);
- if(!rate){targetSpeed=0;motionReady=false;return;}
+ const rate=e.rotationRate&&e.rotationRate.gamma;
+ if(!Number.isFinite(rate)){targetSpeed=0;motionReady=false;return;}
  const now=performance.now(),gap=now-lastEvent;
  if(gap>250){viewSpeed=0;targetSpeed=0;lastFrame=now;}
- // 加速度から鉛直軸を求める。磁北や方位角は読み込まない。
- const gravity=vector(e.accelerationIncludingGravity,['x','y','z']);
- const linear=vector(e.acceleration,['x','y','z']);
- if(gravity){
-  const g=gravity.map((v,i)=>v-(linear?linear[i]:0)),length=Math.hypot(...g);
-  if(length>7&&length<12){
-   const weight=Number.isFinite(gap)&&gap<250?1-Math.exp(-gap/200):1;
-   const blended=g.map((v,i)=>up[i]*(1-weight)+v/length*weight);
-   const norm=Math.hypot(...blended);if(norm>.1)up=blended.map(v=>v/norm);
-  }
- }
  lastEvent=now;motionReady=true;
- // 端末の3軸の角速度を鉛直軸へ射影。縦持ち・横持ちとも同じ操作。
- const speed=rate.reduce((sum,v,i)=>sum+v*up[i],0);
+ // 縦持ちの長辺（端末Y軸）まわりの回転速度だけを使う。
+ // 上下を向くX軸、画面を傾けるZ軸、重力による軸の切り替えは使わない。
+ const speed=rate;
  // ごく小さいノイズは連続的なデッドゾーンで落とす。
  const effective=Math.sign(speed)*Math.max(0,Math.abs(speed)-.12);
  targetSpeed=Math.max(-720,Math.min(720,effective*4))*Math.PI/180;

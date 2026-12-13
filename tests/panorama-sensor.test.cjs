@@ -20,11 +20,14 @@ test('stopping decelerates and settles without continuing drift',()=>{
  for(let t=352;t<=2000;t+=16){s.at(t);s.motion(0);s.step(t);}assert.equal(s.read('viewSpeed'),0);
  const angle=s.read('yaw');for(let t=2016;t<2500;t+=16){s.at(t);s.motion(.05);s.step(t);}assert.equal(s.read('yaw'),angle);
 });
-test('portrait and landscape use gravity to select the vertical rotation axis',()=>{
+test('portrait yaw uses only device Y axis regardless of gravity, pitch or roll',()=>{
  const s=setup();s.motion(20);const portrait=s.read('targetSpeed');
- s.listeners.orientationchange();
- s.listeners.devicemotion({rotationRate:{alpha:0,beta:20,gamma:0},accelerationIncludingGravity:{x:9.81,y:0,z:0}});
- assert(Math.abs(s.read('targetSpeed')-portrait)<1e-10);
+ s.at(16);s.listeners.devicemotion({rotationRate:{alpha:300,beta:-200,gamma:20},accelerationIncludingGravity:{x:9.81,y:0,z:0}});
+ assert.equal(s.read('targetSpeed'),portrait);
+ s.at(32);s.listeners.devicemotion({rotationRate:{alpha:300,beta:-200,gamma:0}});
+ assert.equal(s.read('targetSpeed'),0);
+ s.at(48);s.listeners.devicemotion({rotationRate:{gamma:-20}});
+ assert.equal(s.read('targetSpeed'),-portrait);
 });
 test('stale or missing rate data stops rotation; resume never integrates hidden time',()=>{
  const s=setup();s.motion(20);s.step(100);s.step(1000);assert.equal(s.read('viewSpeed'),0);const angle=s.read('yaw');
