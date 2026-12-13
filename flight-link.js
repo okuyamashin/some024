@@ -95,6 +95,67 @@
   }
   return target;
  }
+ // 小数は1/1000単位（位置1mm・時刻1ms）で十分。JSONの桁数を大きく減らす。
+ function roundDeep(v){
+  if(typeof v==='number')return Number.isInteger(v)?v:Math.round(v*1000)/1000;
+  if(Array.isArray(v))return v.map(roundDeep);
+  if(v&&typeof v==='object'){const o={};for(const k in v)o[k]=roundDeep(v[k]);return o;}
+  return v;
+ }
+ // 送信側：弾道が決まる弾は発射時に1回だけ、イベントは新しい分だけ、陣地と煙は間引いて送る。
+ const SLOW_INTERVAL=200;
+ function createEncoder(){
+  let shots=new Set(),lastEvent=0,lastDeath=0,sitesAt=-Infinity,smokeAt=-Infinity;
+  function reset(){shots=new Set();lastEvent=0;lastDeath=0;sitesAt=-Infinity;smokeAt=-Infinity;}
+  function encode(p,now){
+   const out={...p,delta:true};delete out.projectiles;delete out.weaponEvents;delete out.deaths;
+   if(p.projectiles){
+    const alive=[],spawn=[],missiles=[],next=new Set();
+    for(const s of p.projectiles){
+     if(s.kind==='missile'){missiles.push(s);continue;}
+     alive.push(s.id);next.add(s.id);
+     // b：経過時間0の時刻。銃座は simTime-b から位置を計算する。
+     if(!shots.has(s.id))spawn.push({id:s.id,kind:s.kind,origin:s.origin,iv:s.initialVelocity,b:p.simTime-s.age,g:finite(s.g)?s.g:0,tracer:s.tracer,heavy:s.heavy});
+    }
+    shots=next;out.shots={alive,spawn,missiles};
+   }
+   if(p.weaponEvents){out.ev=p.weaponEvents.filter(e=>e.id>lastEvent);for(const e of out.ev)lastEvent=Math.max(lastEvent,e.id);}
+   if(p.deaths){out.dz=p.deaths.filter(e=>e.id>lastDeath);for(const e of out.dz)lastDeath=Math.max(lastDeath,e.id);}
+   if(p.sites){if(now-sitesAt>=SLOW_INTERVAL||p.paused)sitesAt=now;else delete out.sites;}
+   if(p.smokeZones){if(now-smokeAt>=SLOW_INTERVAL||p.paused)smokeAt=now;else delete out.smokeZones;}
+   return out;
+  }
+  return {encode,reset};
+ }
+ // 受信側：差分パケットを従来と同じ完全な形へ戻す。以降の検証・補間・演出はそのまま使う。
+ function createDecoder(){
+  let shots=new Map(),events=[],deaths=[],sites,smoke,lastSeq=-1;
+  function reset(){shots=new Map();events=[];deaths=[];sites=undefined;smoke=undefined;lastSeq=-1;}
+  function validSpawn(s){return s&&Number.isSafeInteger(s.id)&&s.id>0&&['bullet','boss','aa'].includes(s.kind)&&validVector(s.origin,3)&&validVector(s.iv,3)&&finite(s.b)&&finite(s.g)&&typeof s.tracer==='boolean'&&typeof s.heavy==='boolean';}
+  function decode(p){
+   if(!p.delta)return {pose:p,gap:false};
+   const gap=lastSeq>=0&&p.seq!==lastSeq+1;lastSeq=p.seq;
+   const out={...p};delete out.delta;delete out.shots;delete out.ev;delete out.dz;
+   if(p.shots!==undefined){
+    const {alive,spawn,missiles}=p.shots||{};
+    if(!Array.isArray(alive)||!Array.isArray(spawn)||!Array.isArray(missiles)||!spawn.every(validSpawn)||!finite(p.simTime))return {pose:null,gap};
+    for(const s of spawn)shots.set(s.id,s);
+    const next=new Map(),projectiles=[];
+    for(const id of alive){
+     const s=shots.get(id);if(!s)continue;next.set(id,s);
+     const t=Math.max(0,p.simTime-s.b);
+     projectiles.push({id,kind:s.kind,pos:[s.origin[0]+s.iv[0]*t,s.origin[1]+s.iv[1]*t-s.g*t*t/2,s.origin[2]+s.iv[2]*t],vel:[s.iv[0],s.iv[1]-s.g*t,s.iv[2]],q:[0,0,0,1],age:t,born:s.b,origin:s.origin,initialVelocity:s.iv,tracer:s.tracer,heavy:s.heavy});
+    }
+    shots=next;out.projectiles=projectiles.concat(missiles);
+   }
+   if(p.ev!==undefined){if(!Array.isArray(p.ev))return {pose:null,gap};events=events.concat(p.ev).filter(e=>!(p.simTime-e?.at>2)).slice(-256);out.weaponEvents=events;}
+   if(p.dz!==undefined){if(!Array.isArray(p.dz))return {pose:null,gap};deaths=deaths.concat(p.dz).filter(e=>!(p.simTime-e?.at>8)).slice(-128);out.deaths=deaths;}
+   if(p.sites!==undefined)sites=p.sites;else if(sites)out.sites=sites;
+   if(p.smokeZones!==undefined)smoke=p.smokeZones;else if(smoke)out.smokeZones=smoke;
+   return {pose:out,gap};
+  }
+  return {decode,reset};
+ }
  function createHost({getPose,onStatus=()=>{},onUrl=()=>{}}){
   let peer=null,seq=0,lastSent=-Infinity,retry=null,stopped=false,nextClientId=1;
   const clients=new Map(),id=PREFIX+randomId();
@@ -109,26 +170,29 @@
    const pose=getPose();if(!pose)return;
    const packet={...pose,t:'pose',v:VERSION,seq:seq++,gunCount:getViews(now).length,clientCount:clients.size,firingGunCount:getViews(now).filter(v=>v.firing).length};
    if(!validPose(packet)){onStatus('invalid:'+invalidReason(packet));return;}
-   const chunks=encodePacket(packet);lastSent=now;
-   for(const entry of ready)try{for(const chunk of chunks)entry.conn.send(chunk);}catch(error){drop(entry.conn);if(!clients.size)onStatus('send-error: '+error.message);}
+   lastSent=now;
+   for(const entry of ready)try{for(const chunk of encodePacket(roundDeep(entry.encoder.encode(packet,now))))entry.conn.send(chunk);}catch(error){drop(entry.conn);if(!clients.size)onStatus('send-error: '+error.message);}
   }
   function start(){
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync10');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync11');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
    peer.on('connection',c=>{
     c.on('data',msg=>{
      if(!msg||msg.v!==VERSION)return;
      const now=performance.now();
      if(msg.t==='hello'){
-      if(!clients.has(c))clients.set(c,{conn:c,id:'G'+nextClientId++,lastSeen:now,view:null,viewSeq:-1,viewAt:-Infinity});
+      // 銃座は1台だけ。後から来た接続（再接続した同じ端末を含む）を優先し、古い方には交代を伝えて閉じる。
+      for(const other of [...clients.keys()])if(other!==c){clients.delete(other);try{other.send({t:'replaced',v:VERSION});}catch{}setTimeout(()=>{try{other.close();}catch{}},500);}
+      if(!clients.has(c))clients.set(c,{conn:c,id:'G'+nextClientId++,lastSeen:now,view:null,viewSeq:-1,viewAt:-Infinity,encoder:createEncoder()});
       const entry=clients.get(c);entry.lastSeen=now;
       try{c.send({t:'welcome',v:VERSION,gunId:entry.id});}catch{drop(c);return;}
       notify();send(now,true);return;
      }
      const entry=clients.get(c);if(!entry)return;
      if(msg.t==='ping'){entry.lastSeen=now;try{c.send({t:'pong',v:VERSION,t0:msg.t0});}catch{drop(c);}}
+     else if(msg.t==='resync'){entry.lastSeen=now;entry.encoder.reset();send(now,true);}
      else if(msg.t==='view'&&Number.isSafeInteger(msg.seq)&&msg.seq>entry.viewSeq&&validView(msg)){
       entry.lastSeen=now;entry.viewAt=now;entry.viewSeq=msg.seq;entry.view={q:msg.q.slice(),fov:msg.fov,aspect:msg.aspect,firing:msg.firing===true};
      }
@@ -176,52 +240,64 @@
   return {push,sample,clear(){frames=[];lastSeq=-1;lastAt=-Infinity;},fresh:now=>now-lastAt<=1500};
  }
  function createClient(id,{onStatus=()=>{}}={}){
-  const buffer=createBuffer(),assembler=createAssembler();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,linked=false,viewSeq=0,lastViewAt=-Infinity,gunId=null;
+  const buffer=createBuffer(),assembler=createAssembler(),decoder=createDecoder();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,replaced=false,linked=false,viewSeq=0,lastViewAt=-Infinity,gunId=null;
   function schedule(){
-   if(stopped||retry)return;
+   if(stopped||replaced||retry)return;
    linked=false;onStatus('connecting');
    retry=setTimeout(()=>{retry=null;connect();},retryWait);retryWait=Math.min(4000,retryWait*2);
   }
   function lost(c){if(c!==conn)return;conn=null;linked=false;try{c.close();}catch{}onStatus('disconnected');schedule();}
   function connect(){
-   if(stopped)return;
+   if(stopped||replaced)return;
    if(!global.Peer){onStatus('unavailable');return;}
    if(!peer||peer.destroyed){
     peer=new global.Peer(options());
     peer.on('open',connect);peer.on('disconnected',schedule);
-    peer.on('error',err=>{if(['network','server-error','socket-error','socket-closed'].includes(err.type))try{peer.destroy();}catch{}schedule();});return;
+    // 相手が見つからない接続は待たずに失敗扱いにして再試行する。
+    peer.on('error',err=>{if(err.type==='peer-unavailable'&&conn&&!conn.open){lost(conn);return;}if(['network','server-error','socket-error','socket-closed'].includes(err.type))try{peer.destroy();}catch{}schedule();});return;
    }
    if(peer.disconnected){peer.reconnect();schedule();return;}
    if(!peer.id){schedule();return;}
+   // 確立途中の接続は打ち切らない（ICEに数秒かかる回線がある）。
+   if(conn&&!conn.open)return;
    if(conn)try{conn.close();}catch{}
    const c=peer.connect(id,{reliable:true,serialization:'json'});conn=c;
-   c.on('open',()=>{if(conn!==c)return;buffer.clear();assembler.clear();lastPong=performance.now();retryWait=1000;clearTimeout(retry);retry=null;c.send({t:'hello',v:VERSION});});
+   c.on('open',()=>{if(conn!==c)return;buffer.clear();assembler.clear();decoder.reset();lastPong=performance.now();retryWait=1000;clearTimeout(retry);retry=null;c.send({t:'hello',v:VERSION});});
    c.on('data',p=>{
     if(c!==conn||!p||p.v!==VERSION)return;
     const now=performance.now();
     if(p.t==='chunk'){p=assembler.push(p,now);if(!p)return;}
     if(p.t==='pong'){lastPong=now;return;}
     if(p.t==='welcome'){gunId=p.gunId;return;}
+    if(p.t==='replaced'){replaced=true;linked=false;conn=null;clearTimeout(retry);retry=null;try{c.close();}catch{}onStatus('replaced');return;}
+    if(p.t==='pose'){
+     let decoded;try{decoded=decoder.decode(p);}catch{decoded={pose:null,gap:true};}
+     if(decoded.gap||!decoded.pose)try{c.send({t:'resync',v:VERSION});}catch{}
+     if(!decoded.pose){onStatus('invalid:packet');return;}
+     p=decoded.pose;
+    }
     if(p.t==='pose'&&!validPose(p)){onStatus('invalid:'+invalidReason(p));return;}
     if(buffer.push(p,now)){lastPong=now;linked=true;onStatus(p.paused?'paused':'linked');}
    });
    c.on('close',()=>lost(c));c.on('error',()=>lost(c));
-   setTimeout(()=>{if(conn===c&&!c.open)lost(c);},15000);
+   setTimeout(()=>{if(conn===c&&!c.open)lost(c);},8000);
   }
   const timer=setInterval(()=>{
    if(conn?.open){
     if(performance.now()-lastPong>5000){lost(conn);return;}
     try{conn.send({t:'ping',v:VERSION,t0:performance.now()});}catch{lost(conn);}
-   }else schedule();
+   }else if(!conn)schedule();
   },1000);
-  const visible=()=>{if(document.visibilityState==='visible'&&!conn?.open){clearTimeout(retry);retry=null;connect();}};
+  const visible=()=>{if(document.visibilityState==='visible'&&!replaced&&!conn?.open){clearTimeout(retry);retry=null;connect();}};
   document.addEventListener('visibilitychange',visible);
   onStatus('connecting');connect();
   function sendView(view,now=performance.now(),force=false){
    if(!conn?.open||(!force&&(now-lastViewAt<50||conn.bufferSize>2))||!validView(view))return false;
    try{conn.send({t:'view',v:VERSION,seq:viewSeq++,q:view.q,fov:view.fov,aspect:view.aspect,firing:view.firing===true});lastViewAt=now;return true;}catch{lost(conn);return false;}
   }
-  return {sendView,get gunId(){return gunId;},sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
+  // 別の端末に交代させられた後、この端末で銃座を取り戻す。
+  function rejoin(){if(stopped)return;replaced=false;retryWait=1000;clearTimeout(retry);retry=null;onStatus('connecting');connect();}
+  return {sendView,rejoin,get replaced(){return replaced;},get gunId(){return gunId;},sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }
- global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker,encodePacket,createAssembler,validView,viewBasis,selectViewTarget};
+ global.FlightLink={createEncoder,createDecoder,roundDeep,createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker,encodePacket,createAssembler,validView,viewBasis,selectViewTarget};
 })(window);

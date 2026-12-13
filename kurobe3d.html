@@ -46,7 +46,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 [hidden]{display:none!important}
 @media(max-width:640px){#pauseBtn{bottom:auto;top:130px;right:8px}#missileBtn{bottom:auto;top:174px;right:8px}#mapWrap{display:none!important}#hud{bottom:auto;top:96px;font-size:11px}header{max-width:calc(100% - 32px);padding:8px 12px}header p{display:none}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
 #flightShare{left:16px;top:154px;width:220px;padding:10px 12px;z-index:3;max-height:calc(100% - 190px);overflow:auto;font-size:12px}
-#flightShare summary{cursor:pointer;font-weight:700}#flightShare p{margin:7px 0;color:var(--dim)}#flightUrl{color:var(--ink);overflow-wrap:anywhere;display:block}#flightQr{display:block;background:white;padding:8px;margin:8px 0;width:184px;line-height:0}#flightQr:empty{display:none}#flightQr svg{display:block;width:168px;height:168px}#flightUrlText{font-size:10px}
+#flightShare summary{cursor:pointer;font-weight:700}#flightShare p{margin:7px 0;color:var(--dim)}#flightUrl{color:var(--ink);overflow-wrap:anywhere;display:block}#flightQr{display:block;background:white;padding:8px;margin:8px 0;width:184px;line-height:0}#flightQr:empty{display:none}#flightQr svg{display:block;width:168px;height:168px}#flightUrlText{font-size:10px}#flightUrl[hidden]{display:none}#qrToggle{width:100%;margin:4px 0;padding:6px;background:#263448;border:1px solid #8293aa;border-radius:7px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
 @media(max-width:640px){#flightShare{left:8px;top:130px;width:210px;max-height:55%}}
 #audioControls{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}#muteBtn{width:100%;padding:8px;background:#263448;border:1px solid #8293aa;border-radius:7px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}#muteBtn[aria-pressed="false"]{background:#4b341c;border-color:var(--acc)}#audioState{font-size:11px;color:var(--dim);margin:6px 0}#audioControls .row{margin:8px 0}#audioControls label{width:80px;font-size:11px;flex-shrink:0}#audioControls input{width:60px;min-width:0}
 </style>
@@ -128,12 +128,13 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <details id="flightShare" class="g" open>
  <summary>スマホ銃座を接続</summary><p id="flightStatus" role="status">接続を準備しています…</p>
  <p id="flightTelemetry"></p><p id="gunStatus">射撃：従来の自動照準</p>
+ <button id="qrToggle" type="button" hidden>QRを再表示</button>
  <a id="flightUrl" target="_blank" rel="noopener"><span id="flightQr"></span><span id="flightUrlText">QRを準備中</span></a>
  <p>スマホでQRを読むと、同じ位置を飛ぶ銃座が開きます。ホストのポーズも同期します。</p>
 </details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=10"></script>
+<script src="flight-link.js?v=11"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script src="kurobe-audio.js?v=2"></script>
 <script src="lang.js"></script>
@@ -926,7 +927,7 @@ function snapshotSmokeZones(){
  }).filter(p=>p.opacity>.03&&p.distance<300).sort((a,b)=>a.distance-b.distance).slice(0,64).map(({pos,radius})=>({pos,radius}));
 }
 function projectileSnapshot(){
- const pack=(kind,p)=>({id:p.netId,kind,pos:p.pos?p.pos.toArray():[p.x,p.y,p.z],vel:p.vel?p.vel.toArray():[p.vx,p.vy,p.vz],q:p.obj?p.obj.quaternion.toArray():[0,0,0,1],age:p.age,born:p.born,origin:p.netOrigin,initialVelocity:p.netVelocity,tracer:!!p.tracer,heavy:!!p.heavy});
+ const pack=(kind,p)=>({id:p.netId,kind,pos:p.pos?p.pos.toArray():[p.x,p.y,p.z],vel:p.vel?p.vel.toArray():[p.vx,p.vy,p.vz],q:p.obj?p.obj.quaternion.toArray():[0,0,0,1],age:p.age,born:p.born,origin:p.netOrigin,initialVelocity:p.netVelocity,tracer:!!p.tracer,heavy:!!p.heavy,g:kind==='boss'?4:kind==='aa'?(p.heavy?3:6):0});
  return [...bullets.map(p=>pack('bullet',p)),...bossShots.map(p=>pack('boss',p)),...aaRounds.map(p=>pack('aa',p)),...missiles.map(p=>pack('missile',p))];
 }
 const bullets=[],enemies=[];
@@ -1386,7 +1387,7 @@ function drawHud(dt){
  const agl=player.pos.y-heightAt(player.pos.x,player.pos.z);
  $('hud').textContent=`${leg}　${tr('標高','Alt')} ${Math.round(player.pos.y).toLocaleString()} m · ${tr('対地','AGL')} ${Math.round(agl)} m · ${opt.speed} m/s`;
  $('missileBtn').textContent=`${tr('ミサイル（M）','Missile (M)')} ${'●'.repeat(missileAmmo)}${'○'.repeat(MISSILE_MAX-missileAmmo)}`;$('missileBtn').disabled=missileAmmo<=0;
- const views=flightHost.getViews(performance.now());$('gunStatus').textContent=`銃座 ${flightHost.clientCount}台接続 · ${views.length?views.filter(v=>v.firing).length+'系統が射撃ON：'+gunnerTargets.join(' / '):'従来の前方自動照準'}`;
+ const views=flightHost.getViews(performance.now());$('gunStatus').textContent=!flightHost.clientCount?'銃座 未接続 · 従来の前方自動照準':!views.length?'銃座 接続中（視野待ち） · 従来の前方自動照準':views[0].firing?'銃座 射撃ON：'+gunnerTargets.join(' / '):'銃座 射撃OFF · 見回しのみ';
 }
 
 /* ---------- 起動：標高を読み込んでから飛び始める ---------- */
@@ -1414,9 +1415,17 @@ function flightPose(){
  const projectiles=projectileSnapshot(),sites=aaSites.map(a=>({id:a.netId,heavy:a.heavy,dead:a.dead,pos:a.obj.position.toArray(),q:a.obj.quaternion.toArray(),yaw:a.obj.userData.yaw.rotation.y,pitch:a.obj.userData.pitch.rotation.x}));
  return {smokeZones:snapshotSmokeZones(),projectiles,weaponEvents:weaponEvents.slice(),sites,missileAmmo,enemies:syncedEnemies,deaths:enemyDeaths.slice(),simTime:simT,deathSerial:nextDeathId-1,pos:player.pos.toArray(),q:player.obj.quaternion.toArray(),T:player.T.toArray(),Ts:player.Ts.toArray(),R:player.R.toArray(),U:player.U.toArray(),bank:player.bank,s:player.s,speed:opt.speed,vx:player.vx,vy:player.vy,paused};
 }
+// 銃座は1台。接続中はQRを隠し、切断されたら自動で再表示する（ボタンでいつでも再表示可）。
+let flightLinked=false,qrShown=false;
+function refreshQr(){
+ const show=!flightLinked||qrShown;$('flightUrl').hidden=!show;$('qrToggle').hidden=!flightLinked;
+ $('qrToggle').textContent=qrShown?'QRを隠す':'QRを再表示';
+}
+$('qrToggle').addEventListener('click',()=>{qrShown=!qrShown;refreshQr();});
 const flightHost=window.FlightLink.createHost({getPose:flightPose,
  onStatus:state=>{
-  $('flightStatus').textContent=({connecting:'接続を準備中…',waiting:'QRをスマホで読み取ってください',linked:'銃座に接続済み · 位置・姿勢・敵機・弾道を同期中',error:'接続を再試行しています…',unavailable:'接続ライブラリを読み込めませんでした'})[state]||state;
+  if(state==='linked'||state==='waiting'||state==='connecting'||state==='error'){const linked=state==='linked';if(linked!==flightLinked){flightLinked=linked;qrShown=false;refreshQr();}}
+  $('flightStatus').textContent=({connecting:'接続を準備中…',waiting:'QRをスマホで読み取ってください',linked:'銃座に接続済み · 別の端末で読み取ると銃座が交代します',error:'接続を再試行しています…',unavailable:'接続ライブラリを読み込めませんでした'})[state]||state;
  },
  onUrl:url=>{
   $('flightUrl').href=url;$('flightUrlText').textContent=url;

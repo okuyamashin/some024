@@ -4,12 +4,12 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../flight-link.js'),'utf8');
 function pose(seq=0,paused=false,x=0){return {t:'pose',v:1,seq,paused,pos:[x,100,200],q:[0,0,0,1],T:[0,0,-1],Ts:[0,0,-1],R:[1,0,0],U:[0,1,0],bank:0,s:x,speed:140,vx:0,vy:0};}
 function setup(){
- let clock=0,number=0;const queue=[],timers=new Map(),peers=new Map();
+ let clock=0,number=0,holding=null,dropPose=false,connects=0;const queue=[],timers=new Map(),peers=new Map();
  class Events{constructor(){this.handlers={};}on(event,fn){(this.handlers[event]??=[]).push(fn);return this;}emit(event,value){for(const fn of this.handlers[event]||[])fn(value);}}
- class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(JSON.stringify(data).length>8192)throw Error('message size limit');if(!this.open)throw Error('closed');const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
+ class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(JSON.stringify(data).length>8192)throw Error('message size limit');if(!this.open)throw Error('closed');if(dropPose&&(data.t==='pose'||data.t==='chunk')){dropPose=false;return;}const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
  class Peer extends Events{
   constructor(id){super();this.id=typeof id==='string'?id:'guest-'+(++number);this.destroyed=false;this.disconnected=false;this.links=[];peers.set(this.id,this);queue.push(()=>this.emit('open',this.id));}
-  connect(id){const a=new Conn(),b=new Conn();a.other=b;b.other=a;queue.push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}this.links.push(a);host.links.push(b);host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
+  connect(id){connects++;const a=new Conn(),b=new Conn();a.other=b;b.other=a;(holding||queue).push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}this.links.push(a);host.links.push(b);host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
   reconnect(){this.disconnected=false;queue.push(()=>this.emit('open',this.id));}
   destroy(){this.destroyed=true;for(const c of this.links)c.close();peers.delete(this.id);}
  }
@@ -18,7 +18,7 @@ function setup(){
  const window={Peer};vm.runInNewContext(source,{window,location,URL,URLSearchParams,crypto:{getRandomValues:a=>{for(let i=0;i<a.length;i++)a[i]=i+1;return a;}},performance:{now:()=>clock},setInterval:(fn,ms)=>addTimer(fn,ms,true),clearInterval:id=>timers.delete(id),setTimeout:(fn,ms)=>addTimer(fn,ms,false),clearTimeout:id=>timers.delete(id),document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}});
  function flush(){let n=0;while(queue.length){queue.shift()();if(++n>1000)throw Error('event loop runaway');}}
  function tick(ms){const end=clock+ms;while(true){const entries=[...timers].filter(([,v])=>v.next<=end).sort((a,b)=>a[1].next-b[1].next);if(!entries.length)break;const [id,timer]=entries[0];clock=timer.next;if(timer.repeat)timer.next+=timer.ms;else timers.delete(id);timer.fn();flush();}clock=end;flush();}
- return {api:window.FlightLink,flush,tick,location,now:()=>clock};
+ return {api:window.FlightLink,flush,tick,location,now:()=>clock,hold(){holding=[];},release(){queue.push(...holding);holding=null;},dropNext(){dropPose=true;},get connects(){return connects;}};
 }
 test('validates protocol, sequence, finite positions, and QR room IDs',()=>{
  const {api}=setup();assert(api.validPose(pose()));assert(!api.validPose({...pose(),pos:[NaN,0,0]}));assert(!api.validPose({...pose(),v:2}));
@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync10#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync11#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -109,16 +109,22 @@ test('chunk assembler ignores incomplete, invalid and old groups without emittin
  let result;for(const chunk of chunks.slice(1).reverse())result=assembler.push(chunk,10)||result;assert.equal(result.projectiles.length,80);assert.equal(assembler.push(chunks[0],20),null);
 });
 function view(q=[0,0,0,1],fov=60,aspect=1){return {q,fov,aspect};}
-test('multiple viewers receive the scene and report independent sights with TTL and disconnect cleanup',()=>{
+test('only one gun station: the newest client replaces the old one, which stops reconnecting until rejoin',()=>{
  const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const room=new URL(url).hash.slice(8);
- const a=s.api.createClient(room),b=s.api.createClient(room);s.flush();assert.equal(host.clientCount,2);assert.notEqual(a.gunId,b.gunId);
- assert(a.sendView(view(),s.now()));assert(b.sendView(view([0,1,0,0]),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,2);
- assert.equal(host.getViews(s.now())[1].q[1],1);assert.equal(b.sample(s.now()).pos[0],0);
- s.tick(500);a.sendView(view(),s.now());s.flush();s.tick(700);
- assert.equal(host.clientCount,2);assert.equal(host.getViews(s.now()).length,1);assert.equal(host.getViews(s.now())[0].id,a.gunId);
- a.destroy();s.flush();assert.equal(host.clientCount,1);assert.equal(host.getViews(s.now()).length,0);
- assert(b.sendView(view(),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,1);
- b.destroy();s.flush();assert.equal(host.clientCount,0);host.destroy();
+ const aStates=[],a=s.api.createClient(room,{onStatus:x=>aStates.push(x)});s.flush();assert.equal(host.clientCount,1);
+ assert(a.sendView(view(),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,1);
+ const b=s.api.createClient(room);s.flush();assert.equal(host.clientCount,1);assert.equal(aStates.at(-1),'replaced');assert(a.replaced);
+ assert(b.sendView(view([0,1,0,0]),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,1);assert.equal(host.getViews(s.now())[0].id,b.gunId);
+ s.tick(10000);assert.equal(host.clientCount,1);assert(a.replaced);assert(b.fresh(s.now()));// 交代させられた端末は勝手に取り返さない
+ a.rejoin();s.flush();assert.equal(host.clientCount,1);assert(!a.replaced);assert(a.fresh(s.now()));assert(b.replaced);
+ a.destroy();s.flush();assert.equal(host.clientCount,0);b.destroy();host.destroy();
+});
+test('the client keeps a slow pending connection instead of aborting it every second',()=>{
+ const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();
+ const client=s.api.createClient(new URL(url).hash.slice(8));
+ // ICE が遅い回線を模して、接続完了の処理を5秒止める。
+ s.hold();s.tick(5000);assert.equal(s.connects,1);s.release();s.flush();
+ assert(client.fresh(s.now()));assert.equal(s.connects,1);assert.equal(host.clientCount,1);client.destroy();host.destroy();
 });
 test('view input rejects invalid quaternions and throttles redundant updates',()=>{
  const s=setup();assert(!s.api.validView(view([0,0,0,0])));assert(!s.api.validView(view(undefined,NaN)));assert(!s.api.validView(view(undefined,60,0)));
@@ -142,10 +148,43 @@ test('smoke proximity zones validate bounds and remain synchronized when paused'
  assert(!api.validPose({...p,smokeZones:Array.from({length:65},()=>({pos:[0,0,0],radius:20}))}));
  const buffer=api.createBuffer();buffer.push(p,0);buffer.push({...p,seq:2,paused:true,smokeZones:[{pos:[10,20,30],radius:25}]},100);assert.equal(buffer.sample(100).smokeZones[0].pos[0],10);
 });
-test('gun switch starts OFF and sends explicit ON/OFF immediately, independently per client',()=>{
- const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const room=new URL(url).hash.slice(8),a=s.api.createClient(room),b=s.api.createClient(room);s.flush();
- a.sendView(view(),0);b.sendView(view(),0);s.flush();assert(host.getViews(0).every(v=>v.firing===false));
- assert(a.sendView({...view(),firing:true},0,true));s.flush();assert.equal(host.getViews(0).filter(v=>v.firing).length,1);assert.equal(host.getViews(0).find(v=>v.id===a.gunId).firing,true);
- assert(a.sendView({...view(),firing:false},0,true));s.flush();assert.equal(host.getViews(0).filter(v=>v.firing).length,0);assert.equal(host.getViews(0).length,2);
- assert.equal(s.api.validView({...view(),firing:'on'}),false);a.destroy();b.destroy();host.destroy();
+test('gun switch starts OFF and sends explicit ON/OFF immediately',()=>{
+ const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const a=s.api.createClient(new URL(url).hash.slice(8));s.flush();
+ a.sendView(view(),0);s.flush();assert(host.getViews(0).every(v=>v.firing===false));
+ assert(a.sendView({...view(),firing:true},0,true));s.flush();assert.equal(host.getViews(0)[0].firing,true);
+ assert(a.sendView({...view(),firing:false},0,true));s.flush();assert.equal(host.getViews(0)[0].firing,false);assert.equal(host.getViews(0).length,1);
+ assert.equal(s.api.validView({...view(),firing:'on'}),false);a.destroy();host.destroy();
+});
+const plain=x=>JSON.parse(JSON.stringify(x));
+function ballistic(id,kind,age,simTime,g=0){const origin=[0,100,0],iv=[300,50,0],t=age;return {id,kind,pos:[origin[0]+iv[0]*t,origin[1]+iv[1]*t-g*t*t/2,origin[2]],vel:[iv[0],iv[1]-g*t,0],q:[0,0,0,1],age,born:simTime-age,origin,initialVelocity:iv,tracer:false,heavy:kind==='aa',g};}
+test('delta encoding sends a shot once, rebuilds its trajectory on the gunner and sends only new events',()=>{
+ const {api}=setup(),enc=api.createEncoder(),dec=api.createDecoder();
+ const p0={...pose(0),simTime:10,projectiles:[ballistic(1,'boss',0,10,4),{...shot(2,'missile'),age:0,born:10}],weaponEvents:[weaponEvent(1,'flash',10)],deaths:[death(1,9.5)],sites:[],smokeZones:[]};
+ const w0=api.roundDeep(enc.encode(p0,0));assert.equal(w0.shots.spawn.length,1);assert.equal(w0.shots.missiles.length,1);assert.equal(w0.ev.length,1);
+ const d0=dec.decode(w0);assert(!d0.gap);assert(api.validPose(d0.pose));assert.equal(d0.pose.projectiles.length,2);
+ const p1={...pose(1),simTime:11.5,projectiles:[ballistic(1,'boss',1.5,11.5,4),ballistic(3,'aa',0,11.5,3)],weaponEvents:[weaponEvent(1,'flash',10),weaponEvent(2,'hit',11.4)],deaths:[death(1,9.5)],sites:[],smokeZones:[]};
+ const w1=api.roundDeep(enc.encode(p1,50));assert.deepEqual(plain(w1.shots.alive),[1,3]);assert.deepEqual(plain(w1.shots.spawn.map(x=>x.id)),[3]);assert.deepEqual(plain(w1.ev.map(e=>e.id)),[2]);assert.equal(w1.dz.length,0);
+ assert.equal(w1.sites,undefined);assert.equal(w1.smokeZones,undefined);// 陣地と煙は200ms間隔
+ const d1=dec.decode(w1).pose;assert(api.validPose(d1));
+ const boss=d1.projectiles.find(x=>x.id===1),expect=p1.projectiles[0];for(let i=0;i<3;i++){assert(Math.abs(boss.pos[i]-expect.pos[i])<.01);assert(Math.abs(boss.vel[i]-expect.vel[i])<.01);}
+ assert.equal(d1.projectiles.some(x=>x.kind==='missile'),false);// 消えたミサイルは残らない
+ assert.deepEqual(plain(d1.weaponEvents.map(e=>e.id)),[1,2]);// 差分から直近2秒の履歴を復元
+ assert.deepEqual(plain(dec.decode({...w1,seq:2,simTime:12.2,ev:[],shots:{alive:[],spawn:[],missiles:[]}}).pose.weaponEvents.map(e=>e.id)),[2]);// 2秒より古い演出は捨てる
+ assert.deepEqual(plain(d1.deaths.map(e=>e.id)),[1]);assert.deepEqual(plain(d1.sites),[]);
+ assert.equal(dec.decode({...w1,seq:9}).gap,true);// 抜けを検出したら再同期を頼む
+});
+test('rounding and deltas cut a busy scene to a small fraction of the full snapshot',()=>{
+ const {api}=setup(),enc=api.createEncoder(),rand=()=>Math.random()*2000-1000;
+ const scene=(seq,simTime)=>({...pose(seq),simTime,projectiles:Array.from({length:300},(_,i)=>({...ballistic(i+1,'bullet',.5,simTime),pos:[rand(),rand(),rand()]})),weaponEvents:Array.from({length:200},(_,i)=>({...weaponEvent(i+1,'flash',simTime-1),pos:[rand(),rand(),rand()]})),sites:[],smokeZones:[]});
+ const full=JSON.stringify(scene(0,10)).length;enc.encode(scene(0,10),0);
+ const steady=JSON.stringify(api.roundDeep(enc.encode(scene(1,10.05),50))).length;
+ assert(steady<full*.1,`steady ${steady} / full ${full}`);
+});
+test('a skipped packet triggers resync and the host resends every live shot',()=>{
+ const s=setup();let current={...pose(0),simTime:1,projectiles:[ballistic(1,'bullet',0,1)],weaponEvents:[]},url;
+ const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();const client=s.api.createClient(new URL(url).hash.slice(8));s.flush();
+ assert.equal(client.sample(s.now()).projectiles.length,1);
+ s.dropNext();current={...current,simTime:1.1,projectiles:[ballistic(1,'bullet',.1,1.1),ballistic(2,'bullet',0,1.1)]};host.send(s.now(),true);s.flush();
+ current={...current,simTime:1.2,projectiles:[ballistic(1,'bullet',.2,1.2),ballistic(2,'bullet',.1,1.2)]};host.send(s.now(),true);s.flush();
+ assert.deepEqual(plain(client.sample(s.now()+1000).projectiles.map(p=>p.id)),[1,2]);client.destroy();host.destroy();
 });
