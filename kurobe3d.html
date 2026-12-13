@@ -48,6 +48,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 #flightShare{left:16px;top:154px;width:220px;padding:10px 12px;z-index:3;max-height:calc(100% - 190px);overflow:auto;font-size:12px}
 #flightShare summary{cursor:pointer;font-weight:700}#flightShare p{margin:7px 0;color:var(--dim)}#flightUrl{color:var(--ink);overflow-wrap:anywhere;display:block}#flightQr{display:block;background:white;padding:8px;margin:8px 0;width:184px;line-height:0}#flightQr:empty{display:none}#flightQr svg{display:block;width:168px;height:168px}#flightUrlText{font-size:10px}
 @media(max-width:640px){#flightShare{left:8px;top:130px;width:210px;max-height:55%}}
+#audioControls{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}#muteBtn{width:100%;padding:8px;background:#263448;border:1px solid #8293aa;border-radius:7px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}#muteBtn[aria-pressed="false"]{background:#4b341c;border-color:var(--acc)}#audioState{font-size:11px;color:var(--dim);margin:6px 0}#audioControls .row{margin:8px 0}#audioControls label{width:80px;font-size:11px;flex-shrink:0}#audioControls input{width:60px;min-width:0}
 </style>
 </head>
 <body>
@@ -60,6 +61,13 @@ header p{margin:0;color:var(--dim);font-size:12px}
 </header>
 <details id="panel" class="g" open>
  <summary data-en="Explosion settings">爆発の設定</summary>
+ <section id="audioControls">
+  <h2 data-en="Sound">サウンド</h2>
+  <button id="muteBtn" type="button" aria-pressed="true" data-en="Muted — click to unmute">ミュート中（クリックで解除）</button>
+  <p id="audioState" role="status" data-en="Sound starts only after you unmute.">ミュートを解除するまで音は鳴りません。</p>
+  <div class="row"><label for="masterVolume" data-en="Master">全体音量</label><input id="masterVolume" type="range" min="0" max="100" value="55"><output id="masterVolumeV" for="masterVolume">55%</output></div>
+  <div class="row"><label for="engineVolume" data-en="Engine">自機エンジン</label><input id="engineVolume" type="range" min="0" max="100" value="70"><output id="engineVolumeV" for="engineVolume">70%</output></div>
+ </section>
  <h2 data-en="View">視点</h2>
  <div class="seg" id="views">
   <button data-v="chase" aria-pressed="true" data-en="Behind">後方</button>
@@ -126,6 +134,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=9"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+<script src="kurobe-audio.js?v=1"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1381,6 +1390,18 @@ function drawHud(dt){
 /* ---------- 起動：標高を読み込んでから飛び始める ---------- */
 let last=performance.now(),fpsT=0,frames=0,fps=0;
 // ポーズ：時間を止める（画面はそのまま描き続ける）
+const engineAudio=new window.FlightEngineAudio();
+function refreshAudioUI(){
+ $('muteBtn').setAttribute('aria-pressed',String(engineAudio.muted));
+ $('muteBtn').textContent=engineAudio.muted?tr('ミュート中（クリックで解除）','Muted — click to unmute'):tr('音声オン（クリックでミュート）','Sound on — click to mute');
+ $('audioState').textContent=engineAudio.error||(engineAudio.muted?tr('ミュートを解除するまで音は鳴りません。','Sound starts only after you unmute.'):paused||document.hidden?tr('ポーズ中はエンジン音も停止します。','Engine audio is paused.'):tr('自機エンジン音を再生中','Playing your engine'));
+}
+$('muteBtn').addEventListener('click',async()=>{
+ const button=$('muteBtn');button.disabled=true;
+ try{engineAudio.update({speed:opt.speed,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
+});
+for(const [id,channel] of [['masterVolume','master'],['engineVolume','engine']])$(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
+document.addEventListener('visibilitychange',()=>{engineAudio.update({hidden:document.hidden});refreshAudioUI();});
 let paused=false;
 function flightPose(){
  if(!PATH)return null;
@@ -1401,13 +1422,14 @@ const flightHost=window.FlightLink.createHost({getPose:flightPose,
  }
 });
 function setPause(v){paused=v;const b=$('pauseBtn');b.setAttribute('aria-pressed',String(v));
- b.textContent=v?tr('▶ 再開（P）','▶ Resume (P)'):tr('❚❚ ポーズ（P）','❚❚ Pause (P)');$('pauseTag').hidden=!v;flightHost.send(performance.now(),true);}
+ b.textContent=v?tr('▶ 再開（P）','▶ Resume (P)'):tr('❚❚ ポーズ（P）','❚❚ Pause (P)');$('pauseTag').hidden=!v;engineAudio.update({paused:v});refreshAudioUI();flightHost.send(performance.now(),true);}
 $('pauseBtn').addEventListener('click',()=>setPause(!paused));
 $('missileBtn').addEventListener('click',()=>fireMissile(true));
 addEventListener('visibilitychange',()=>{if(document.hidden&&!paused&&PATH)setPause(true)});// 別のタブへ移ったら止めておく
 function frame(now){
  const real=Math.min(.05,(now-last)/1000);last=now;const dt=real*(opt.slow?.2:1);
  if(!paused){update(dt);updateCamera(real)}build();drawHud(real);drawLock();
+ engineAudio.update({speed:opt.speed,paused,hidden:document.hidden});
  flightHost.send(now);
  renderer.render(scene,camera);
  frames++;fpsT+=real;if(fpsT>=.5){fps=Math.round(frames/fpsT);frames=0;fpsT=0}
