@@ -1,16 +1,22 @@
 'use strict';
-// 黒部峡谷ホスト → 銃座。飛行座標・姿勢、敵機・ボス、撃墜イベントを送る。弾道は独立。
+// 黒部峡谷ホスト → 銃座。飛行座標・姿勢、敵機・ボス、撃墜・発射・命中イベントと弾道を送る。
 (function(global){
  const VERSION=1,PREFIX='some024-flight-';
  const finite=Number.isFinite;
  function validVector(a,n){return Array.isArray(a)&&a.length===n&&a.every(finite);}
  function validEnemy(e){return e&&Number.isSafeInteger(e.id)&&e.id>0&&['small','large','boss'].includes(e.kind)&&validVector(e.pos,3)&&validVector(e.q,4)&&validVector(e.T,3)&&['hp','max','r','s','v','time','hit'].every(k=>finite(e[k]))&&e.max>0&&e.r>0&&(!e.spots||(Array.isArray(e.spots)&&e.spots.length<=16&&e.spots.every(p=>validVector(p,3))));}
  function validDeath(d){return d&&Number.isSafeInteger(d.id)&&d.id>0&&Number.isSafeInteger(d.enemyId)&&['small','large','chain'].includes(d.kind)&&['fire','plasma','toxic'].includes(d.pal)&&finite(d.at)&&finite(d.scale)&&d.scale>0&&validVector(d.pos,3)&&validVector(d.velocity,3);}
+ function validShot(s){return s&&Number.isSafeInteger(s.id)&&s.id>0&&['bullet','boss','aa','missile'].includes(s.kind)&&validVector(s.pos,3)&&validVector(s.vel,3)&&validVector(s.q,4)&&validVector(s.origin,3)&&validVector(s.initialVelocity,3)&&finite(s.age)&&finite(s.born)&&typeof s.tracer==='boolean'&&typeof s.heavy==='boolean';}
+ function validWeaponEvent(e){return e&&Number.isSafeInteger(e.id)&&e.id>0&&['flash','hit','explode','blast','flak','trace'].includes(e.kind)&&finite(e.at)&&finite(e.scale)&&e.scale>0&&validVector(e.pos,3)&&validVector(e.velocity,3)&&['fire','plasma','toxic'].includes(e.pal);}
+ function validSite(a){return a&&Number.isSafeInteger(a.id)&&a.id>0&&typeof a.heavy==='boolean'&&finite(a.dead)&&validVector(a.pos,3)&&validVector(a.q,4)&&finite(a.yaw)&&finite(a.pitch);}
  function validPose(p){
   const base=p&&p.t==='pose'&&p.v===VERSION&&Number.isSafeInteger(p.seq)&&p.seq>=0&&typeof p.paused==='boolean'&&finite(p.s)&&finite(p.speed)&&finite(p.bank)&&finite(p.vx)&&finite(p.vy)&&validVector(p.pos,3)&&validVector(p.q,4)&&['T','Ts','R','U'].every(k=>validVector(p[k],3));
   if(!base)return false;
   if(p.enemies!==undefined&&(!Array.isArray(p.enemies)||p.enemies.length>96||!p.enemies.every(validEnemy)||new Set(p.enemies.map(e=>e.id)).size!==p.enemies.length||!finite(p.simTime)))return false;
   if(p.deaths!==undefined&&(!Array.isArray(p.deaths)||p.deaths.length>128||!p.deaths.every(validDeath)||!finite(p.simTime)))return false;
+  for(const [key,limit,validator] of [['projectiles',512,validShot],['weaponEvents',256,validWeaponEvent],['sites',96,validSite]]){
+   if(p[key]!==undefined&&(!Array.isArray(p[key])||p[key].length>limit||!p[key].every(validator)||new Set(p[key].map(x=>x.id)).size!==p[key].length||!finite(p.simTime)))return false;
+  }
   return true;
  }
  function interpolateQuaternion(a,b,u){
@@ -25,6 +31,16 @@
    const f=next.get(e.id);if(!f||f.kind!==e.kind)return e;
    return {...e,pos:e.pos.map((v,i)=>v+(f.pos[i]-v)*u),q:interpolateQuaternion(e.q,f.q,u),T:e.T.map((v,i)=>v+(f.T[i]-v)*u),s:e.s+(f.s-e.s)*u,time:e.time+(f.time-e.time)*u};
   });
+ }
+ function interpolateProjectiles(a,b,u){
+  if(u>=1)return b;
+  const next=new Map(b.map(s=>[s.id,s]));
+  return a.map(s=>{const t=next.get(s.id);if(!t||s.kind!==t.kind)return s;
+   return {...s,pos:s.pos.map((v,i)=>v+(t.pos[i]-v)*u),vel:s.vel.map((v,i)=>v+(t.vel[i]-v)*u),q:interpolateQuaternion(s.q,t.q,u),age:s.age+(t.age-s.age)*u};});
+ }
+ function createWeaponTracker(){
+  let lastId=0;
+  return {consume(p,play){for(const event of p.weaponEvents||[]){if(event.id<=lastId)continue;lastId=event.id;if(p.simTime-event.at<=.8&&p.simTime>=event.at)play(event);}},get lastId(){return lastId;}};
  }
  // 再送・補間・再接続で同じ撃墜イベントを繰り返し再生しない。
  function createDeathTracker(){
@@ -48,7 +64,7 @@
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync3');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
    peer.on('connection',c=>{
     let accepted=false;
     c.on('data',msg=>{
@@ -93,6 +109,9 @@
    for(const key of ['pos','T','Ts','R','U'])out[key]=a.pose[key].map((v,i)=>v+(b.pose[key][i]-v)*u);
    out.q=interpolateQuaternion(a.pose.q,b.pose.q,u);
    if(a.pose.enemies&&b.pose.enemies)out.enemies=interpolateEnemies(a.pose.enemies,b.pose.enemies,u);
+   if(a.pose.projectiles&&b.pose.projectiles)out.projectiles=interpolateProjectiles(a.pose.projectiles,b.pose.projectiles,u);
+   if(a.pose.weaponEvents&&b.pose.weaponEvents)out.weaponEvents=u<1?a.pose.weaponEvents:b.pose.weaponEvents;
+   if(a.pose.sites&&b.pose.sites)out.sites=u<1?a.pose.sites:b.pose.sites;
    if(a.pose.deaths&&b.pose.deaths)out.deaths=u<1?a.pose.deaths:b.pose.deaths;
    if(finite(a.pose.simTime)&&finite(b.pose.simTime))out.simTime=a.pose.simTime+(b.pose.simTime-a.pose.simTime)*u;
    out.bank=a.pose.bank+Math.atan2(Math.sin(b.pose.bank-a.pose.bank),Math.cos(b.pose.bank-a.pose.bank))*u;
@@ -142,5 +161,5 @@
   onStatus('connecting');connect();
   return {sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }
- global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker};
+ global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker};
 })(window);

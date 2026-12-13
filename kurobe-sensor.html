@@ -118,7 +118,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <details id="sensorPanel" class="g" open><summary>見回し操作 <span id="lookReadout">左右6倍 · 仰角0〜45°</span></summary><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>左右軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · FLIGHT v1</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=3"></script>
+<script src="flight-link.js?v=4"></script>
 <script src="sensor-look.js?v=3"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -917,7 +917,7 @@ function bossFx(e,dt){
  for(const t of U.turrets){const want=Math.atan2(L.x-t.position.x,L.z-t.position.z);let d=want-t.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));t.rotation.y+=clamp(d,-dt*1.2,dt*1.2)}
  // 撃つ：狙いが合っている砲塔から、自機の少し先へ
  e.fireT-=dt;
- if(e.fireT<=0&&opt.auto){e.fireT=rand(.45,1);const t=U.turrets[Math.random()*U.turrets.length|0];
+ if(e.fireT<=0&&opt.auto&&!remoteMode){e.fireT=rand(.45,1);const t=U.turrets[Math.random()*U.turrets.length|0];
   t.updateMatrixWorld();const m=t.localToWorld(new V3(Math.random()<.5?-.7:.7,1.1,6.2));
   const dist=m.distanceTo(player.pos),flight=dist/260,aim=tmpA.copy(player.pos).addScaledVector(player.T,opt.speed*flight).add(new V3(rand(-14,14),rand(-8,8),rand(-14,14))).sub(m).normalize();
   // 砲身の向きと大きくずれている砲塔は撃たない
@@ -1032,6 +1032,7 @@ function missileTarget(freshOnly){
  return best;
 }
 function fireMissile(manual){
+ if(remoteMode)return false;
  if(!PATH||paused||missileAmmo<=0)return false;
  const t=missileTarget(!manual);if(!t)return false;
  missileAmmo--;if(missileReload<=0)missileReload=MISSILE_RELOAD;
@@ -1104,9 +1105,13 @@ function updateDemo(dt){
  updateWeaponVisuals(dt);
 }
 function updateRemoteDemo(dt){
- player.fire-=dt;
+ // 座標・衝突判定はホスト専用。ここでは受信した位置から煙だけを出す。
  for(const e of enemies)if(e.kind==='boss')bossFx(e,dt);
- updateWeaponVisuals(dt);
+ for(const m of missiles){
+  m.smk-=dt;
+  if(m.age>.35&&m.smk<=0&&opt.layers.smoke){m.smk=.025;add({kind:'smoke',x:m.pos.x,y:m.pos.y,z:m.pos.z,vx:0,vy:0,vz:0,drag:1,life:2,r0:.5,r1:3,rot:0,vr:0,tile:0,peak:.35});}
+ }
+ for(let i=remoteTraces.length-1;i>=0;i--){remoteTraces[i].life-=dt;if(remoteTraces[i].life<=0)remoteTraces.splice(i,1);}
 }
 function updateWeaponVisuals(dt){
  updateBossShots(dt);
@@ -1241,6 +1246,7 @@ function build(){
  if(opt.view==='chase'){const O=player.obj;
   for(const e of O.userData.exhaust){const b=O.localToWorld(tmpV.copy(e)),f=.8+Math.random()*.3;pushGlow(b.x,b.y,b.z,1.1*f,0,1,.62,.3,.5,0);pushGlow(b.x,b.y,b.z,.45,0,1,.95,.8,.8,0)}
   const blink=Math.sin(simT*6)>0?1:.35;for(const [l,c] of O.userData.lamps){const b=O.localToWorld(tmpV.copy(l));pushGlow(b.x,b.y,b.z,.7,0,c[0],c[1],c[2],.7*blink,0)}}
+ for(const trace of remoteTraces)pushStreak(...trace.to,...trace.from,.15,1,.7,.3,.8);
  // ボスの排気と砲弾
  for(const e of enemies){if(e.kind!=='boss')continue;const O=e.obj;for(const q of O.userData.engines){const b=O.localToWorld(tmpV.copy(q)),f=.85+Math.random()*.25;pushGlow(b.x,b.y,b.z,3.4*f,0,1,.55,.25,.55,0);pushGlow(b.x,b.y,b.z,1.3,0,1,.9,.7,.8,0)}}
  for(const b of bossShots)pushStreak(b.x,b.y,b.z,b.x-b.vx*.03,b.y-b.vy*.03,b.z-b.vz*.03,.55,1,.55,.3,1);
@@ -1326,7 +1332,7 @@ function drawHud(dt){
  const leg=alt<200?tr('谷底を上流へ（欅平へ）','Up the gorge floor (to Keyakidaira)'):alt>500?tr('高い所を下流へ（宇奈月へ）','High down the valley (to Unazuki)'):tr('旋回中','Turning');
  const agl=player.pos.y-heightAt(player.pos.x,player.pos.z);
  $('hud').textContent=`${leg}　${tr('標高','Alt')} ${Math.round(player.pos.y).toLocaleString()} m · ${tr('対地','AGL')} ${Math.round(agl)} m · ${opt.speed} m/s`;
- $('missileBtn').textContent=`${tr('ミサイル（M）','Missile (M)')} ${'●'.repeat(missileAmmo)}${'○'.repeat(MISSILE_MAX-missileAmmo)}`;$('missileBtn').disabled=missileAmmo<=0;
+ $('missileBtn').textContent=`${tr('ミサイル（M）','Missile (M)')} ${'●'.repeat(missileAmmo)}${'○'.repeat(MISSILE_MAX-missileAmmo)}`;$('missileBtn').disabled=remoteMode||missileAmmo<=0;if(remoteMode)$('missileBtn').textContent='ミサイルはホストで発射';
 }
 
 /* ---------- 起動：標高を読み込んでから飛び始める ---------- */
@@ -1356,19 +1362,58 @@ function applyRemoteEnemies(pose){
  const boss=enemies.find(e=>e.kind==='boss');$('boss').hidden=!boss;if(boss)$('bossBar').style.width=(boss.hp/boss.max*100)+'%';
  remoteDeaths.consume(pose,event=>{blast(event.kind,...event.pos,event.scale,event.pal,event.velocity);});
 }
+const remoteWeaponEvents=window.FlightLink.createWeaponTracker(),remoteTraces=[];
+function applyRemoteWeapons(pose){
+ if(!Array.isArray(pose.projectiles))return;
+ const previousMissiles=new Map(missiles.map(m=>[m.syncId,m]));
+ bullets.length=0;bossShots.length=0;aaRounds.length=0;missiles.length=0;
+ for(const state of pose.projectiles){
+  const [x,y,z]=state.pos,[vx,vy,vz]=state.vel;
+  if(state.kind==='missile'){
+   let m=previousMissiles.get(state.id);previousMissiles.delete(state.id);
+   if(!m){const obj=missileModel();scene.add(obj);m={obj,pos:new V3(),vel:new V3(),syncId:state.id,smk:0};}
+   m.pos.fromArray(state.pos);m.vel.fromArray(state.vel);m.age=state.age;m.obj.position.copy(m.pos);m.obj.quaternion.fromArray(state.q);missiles.push(m);
+  }else{
+   const shot={x,y,z,vx,vy,vz,age:state.age,tracer:state.tracer,heavy:state.heavy?1:0,syncId:state.id};
+   (state.kind==='bullet'?bullets:state.kind==='boss'?bossShots:aaRounds).push(shot);
+  }
+ }
+ for(const m of previousMissiles.values())scene.remove(m.obj);
+ if(Array.isArray(pose.sites)){
+  const previous=new Map(aaSites.map(a=>[a.syncId,a]));aaSites.length=0;
+  for(const state of pose.sites){
+   let a=previous.get(state.id);previous.delete(state.id);
+   if(!a){const obj=aaModel(state.heavy);scene.add(obj);a={obj,pos:new V3(),syncId:state.id,heavy:state.heavy,locked:0};}
+   a.obj.position.fromArray(state.pos);a.obj.quaternion.fromArray(state.q);a.pos.fromArray(state.pos);a.pos.y+=3;a.dead=state.dead;
+   a.obj.userData.yaw.visible=!state.dead;a.obj.userData.yaw.rotation.y=state.yaw;a.obj.userData.pitch.rotation.x=state.pitch;aaSites.push(a);
+  }
+  for(const a of previous.values())scene.remove(a.obj);
+ }
+ if(Number.isFinite(pose.missileAmmo))missileAmmo=pose.missileAmmo;
+ remoteWeaponEvents.consume(pose,event=>{
+  const [x,y,z]=event.pos;
+  if(event.kind==='flash')add({kind:'flash',x,y,z,life:.08,size:event.scale,pal:event.pal});
+  else if(event.kind==='hit')hitSpark(x,y,z,event.pal);
+  else if(event.kind==='flak')flak(x,y,z);
+  else if(event.kind==='blast')blast('large',x,y,z,event.scale,event.pal);
+  else if(event.kind==='trace')remoteTraces.push({from:event.velocity,to:event.pos,life:.08});
+  else explode(x,y,z,event.scale,event.pal,event.velocity);
+ });
+}
 function applyRemotePose(pose){
  if(!remoteHasPose){initialHeading=Math.atan2(pose.T[0],-pose.T[2]);remoteHasPose=true;}
  player.pos.fromArray(pose.pos);player.obj.position.copy(player.pos);player.obj.quaternion.fromArray(pose.q);player.obj.updateMatrixWorld();
  for(const key of ['T','Ts','R','U'])player[key].fromArray(pose[key]).normalize();
  for(const key of ['bank','s','vx','vy'])player[key]=pose[key];opt.speed=pose.speed;
  applyRemoteEnemies(pose);
+ applyRemoteWeapons(pose);
  paused=pose.paused;$('pauseTag').hidden=!paused;$('pauseTag').textContent='ホスト一時停止中';
- $('remotePose').textContent=`受信 #${pose.seq} · XYZ ${pose.pos.map(v=>v.toFixed(1)).join(', ')} m · 敵 ${enemies.length}機 · 撃墜 ${pose.deathSerial||0}`;
+ $('remotePose').textContent=`受信 #${pose.seq} · XYZ ${pose.pos.map(v=>v.toFixed(1)).join(', ')} m · 弾 ${bullets.length+bossShots.length+aaRounds.length} / 誘導弾 ${missiles.length} · 敵 ${enemies.length}機 · 撃墜 ${pose.deathSerial||0}`;
 }
 function updateRemote(now){
  const pose=flightReceiver.sample(now),fresh=flightReceiver.fresh(now);
  if(pose)applyRemotePose(pose);
- $('remoteStatus').textContent=!fresh?(remoteHasPose?'通信待ち · 最後に受信した位置で停止中':'ホストの位置を受信しています…'):pose.paused?'同期中 · ホスト一時停止':'同期中 · 位置・姿勢・敵機を追従';
+ $('remoteStatus').textContent=!fresh?(remoteHasPose?'通信待ち · 最後に受信した位置で停止中':'ホストの位置を受信しています…'):pose.paused?'同期中 · ホスト一時停止':'同期中 · 位置・姿勢・敵機・弾道を追従';
  return !!pose&&fresh&&!pose.paused;
 }
 function setPause(v){if(remoteMode)return;paused=v;const b=$('pauseBtn');b.setAttribute('aria-pressed',String(v));

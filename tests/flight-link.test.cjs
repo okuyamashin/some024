@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync3#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync4#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -75,4 +75,24 @@ test('death events play once across repeated snapshots and ignore historical dea
  tracker.consume({simTime:5.1,deaths:[death(1,1),death(2,4.9)]},d=>played.push(d.id));
  tracker.consume({simTime:5.2,deaths:[death(2,4.9),death(3,5.15)]},d=>played.push(d.id));
  assert.deepEqual(played,[2,3]);assert.equal(tracker.lastId,3);
+});
+function shot(id,kind='bullet',x=0){return {id,kind,pos:[x,30,40],vel:[500,0,0],q:[0,0,0,1],age:.1,born:1,origin:[0,30,40],initialVelocity:[500,0,0],tracer:true,heavy:false};}
+function weaponEvent(id,kind='hit',at=1){return {id,kind,at,pos:[100,30,40],velocity:[0,0,0],scale:1,pal:'fire'};}
+test('validates all four projectile types, AA sites, effects and duplicate IDs',()=>{
+ const {api}=setup(),p={...pose(),simTime:1,projectiles:['bullet','boss','aa','missile'].map((kind,i)=>shot(i+1,kind)),weaponEvents:[weaponEvent(1)],sites:[{id:1,heavy:true,dead:0,pos:[0,0,0],q:[0,0,0,1],yaw:0,pitch:0}]};
+ assert(api.validPose(p));assert(!api.validPose({...p,projectiles:[shot(1),shot(1)]}));assert(!api.validPose({...p,projectiles:[{...shot(1),vel:[NaN,0,0]}]}));assert(!api.validPose({...p,weaponEvents:[weaponEvent(1,'unknown')]}));
+});
+test('interpolates bullet and missile trajectories, spawn/removal and missile quaternion',()=>{
+ const {api}=setup(),buffer=api.createBuffer();
+ buffer.push({...pose(0),simTime:1,projectiles:[shot(1),shot(2,'missile')],weaponEvents:[]},0);
+ buffer.push({...pose(1),simTime:1.1,projectiles:[shot(1,'bullet',10),{...shot(2,'missile',20),q:[0,1,0,0]},shot(3)],weaponEvents:[weaponEvent(1)]},100);
+ const mid=buffer.sample(130);assert.equal(mid.projectiles[0].pos[0],5);assert.equal(mid.projectiles[1].pos[0],10);assert(Math.abs(mid.projectiles[1].q[1]-Math.SQRT1_2)<1e-8);assert.equal(mid.projectiles.length,2);assert.equal(mid.weaponEvents.length,0);
+ buffer.push({...pose(2,true),simTime:1.2,projectiles:[shot(3,'aa',30)],weaponEvents:[]},150);
+ assert.equal(buffer.sample(150).projectiles.length,1);assert.equal(buffer.sample(150).projectiles[0].pos[0],30);assert.equal(buffer.sample(5000).projectiles[0].pos[0],30);
+});
+test('weapon effects replay once and a short-lived projectile can still flash and impact between snapshots',()=>{
+ const {api}=setup(),tracker=api.createWeaponTracker(),played=[];
+ const p={simTime:1.1,projectiles:[],weaponEvents:[weaponEvent(1,'flash',1),weaponEvent(2,'hit',1.02),weaponEvent(3,'trace',1.02)]};
+ tracker.consume(p,e=>played.push(e.kind));tracker.consume(p,e=>played.push(e.kind));assert.deepEqual(played,['flash','hit','trace']);
+ tracker.consume({simTime:5,weaponEvents:[weaponEvent(4,'explode',1)]},e=>played.push(e.kind));assert.equal(played.length,3);
 });
