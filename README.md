@@ -12,6 +12,7 @@
 | 2D 爆発ラボ | シューティングゲーム風の爆発・煙を層ごとに観察するデモ | [explosion2d.html](https://okuyamashin.github.io/some024/explosion2d.html) |
 | 3D 爆発ラボ | 奥へ飛びながら撃ち、爆発の横や煙の中を通り抜ける3Dデモ | [explosion3d.html](https://okuyamashin.github.io/some024/explosion3d.html) |
 | 黒部峡谷フライト | 国土地理院の標高データと航空写真で作った実在の黒部峡谷を、谷底と高い所を巡回して飛ぶ3Dデモ | [kurobe3d.html](https://okuyamashin.github.io/some024/kurobe3d.html) |
+| センサー見回しテスト | スマホ45度で360度旋回する正距円筒パノラマ。上下視野角60度、左右は画面比率に追従 | [panorama-sensor.html](https://okuyamashin.github.io/some024/panorama-sensor.html) |
 
 ブラウザの言語設定が日本語なら日本語で、それ以外なら英語で表示されます。URL の末尾に `?lang=en` か `?lang=ja` を付けると、言語を指定して開けます。
 
@@ -192,3 +193,9 @@ GitHub Pages で、`main` ブランチの最上位フォルダをそのまま公
   - [rough_linen](https://polyhaven.com/a/rough_linen)：colormass（撮影）、Rico Cilliers（処理）
 
 このリポジトリ自体のコードのライセンスは、まだ決めていません。
+
+## センサー見回しテスト（panorama-sensor.html）
+
+銃座の操作感を確認するための独立したデモです。正距円筒の方位・緯度グリッドを透視投影で表示し、スマホ背面の水平方向の回転を8倍にして見回します。上下は水平に固定し、上下の視野角は60度、左右は画面比率で決まります。外部画像・ライブラリの読み込みは不要です。
+
+HTTPSまたはlocalhostで開き、「センサー開始」を押して姿勢センサーを許可してください。スマホは立てて持ちます。「ここを正面にする」で方位を0度に戻せます。ドラッグと左右矢印キーでも操作できます。実機のジャイロ・加速度等からブラウザが算出する姿勢（DeviceOrientation）を利用します。センサー精度・ドリフトは端末に依存します。
