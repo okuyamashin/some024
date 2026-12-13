@@ -48,7 +48,7 @@
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync2');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
    peer.on('connection',c=>{
     let accepted=false;
     c.on('data',msg=>{
