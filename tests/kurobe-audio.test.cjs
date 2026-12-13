@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=15'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=16'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+ for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','flak','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -670,6 +670,56 @@ test('heavy ground shots have an independent level, spatial filtering and a long
   const start=energy(data.slice(0,800)),tail=energy(data.slice(1600,2400));
   assert(start>tail&&tail>1&&energy(data.slice(-800))<tail*.01);
  }
+});
+
+test('flak is a short spatial burst independent of ground fire and lingering rumble',async()=>{
+ const s=setup(),a=s.audio;
+ a.playFlak(0,0);assert.equal(s.count(),0);
+ await a.setMuted(false);const before=s.sources.length;
+ assert.equal(a.flak.gain.value,.75);assert.equal(a.flak.connected,a.master);
+ a.update({paused:true});a.playFlak(1,0);
+ a.update({paused:false,hidden:true});a.playFlak(1,0);
+ a.update({hidden:false});a.setLevel('master',0);a.playFlak(1,0);
+ a.setLevel('master',.55);a.setLevel('flak',0);a.playFlak(1,0);
+ assert.equal(a.heavyGun.gain.value,.75);assert.equal(a.rumble.gain.value,.7);
+ await a.setMuted(true);a.setLevel('flak',.5);a.playFlak(1,0);
+ assert.equal(s.sources.length,before);
+ await a.setMuted(false);a.setLevel('heavyGun',0);a.setLevel('rumble',0);
+ a.playFlak(0,0);a.playFlak(25,-20);a.playFlak(400,200);
+ const shots=s.sources.slice(before);
+ assert.equal(shots.length,3);assert.equal(a.flak.gain.value,.5);
+ const filters=shots.map(shot=>{
+  assert(a.flakSounds.includes(shot.buffer));assert(!shot.loop);
+  const filter=shot.connected;assert.equal(filter.type,'lowpass');
+  assert.equal(filter.connected.connected.connected,a.flak);
+  return filter;
+ });
+ const [center,near,far]=filters;
+ assert.equal(center.connected.connected.pan.value,0);
+ assert(near.connected.connected.pan.value<0&&far.connected.connected.pan.value>0);
+ assert(near.frequency.value>far.frequency.value&&near.connected.gain.value>far.connected.gain.value);
+ for(const buffer of a.flakSounds){
+  const data=buffer.getChannelData(0),energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  assert(buffer.duration<a.heavyGunSounds[0].duration&&buffer.duration<a.smallBlastSounds[0].duration);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  const start=energy(data.slice(0,400));
+  assert(start>1&&energy(data.slice(-400))<start*.01);
+ }
+});
+
+test('host plays flak once per air flash even when smoke, sparks and shake are disabled',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ const events=[],matrixWorldInverse={};
+ class V3{
+  constructor(x,y,z){assert.deepEqual([x,y,z],[7,4,0]);}
+  applyMatrix4(m){assert.equal(m,matrixWorldInverse);return {x:-3,length:()=>5};}
+ }
+ const state={V3,camera:{matrixWorldInverse},player:{pos:{x:0,y:0,z:0}},opt:{layers:{},shake:false},
+  add:p=>events.push(p.kind),engineAudio:{playFlak:(...args)=>events.push(args)}};
+ vm.runInNewContext(host.slice(host.indexOf('function flak('),host.indexOf('function updateAA(')),state);
+ state.flak(7,4,0);
+ assert.deepEqual(events,['flash',[5,-3]]);
+ assert.equal(host.split('engineAudio.playFlak(').length-1,1);
 });
 
 test('host plays each ground sound once at its corresponding flash',()=>{
