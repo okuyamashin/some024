@@ -6,7 +6,7 @@ class Vec{
 function setup(){
  const window={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../flight-link.js'),'utf8'),{window});
  const enemies=[{id:1,pos:new Vec(0,100,-100),hp:3,T:new Vec(0,0,-1),v:0},{id:2,pos:new Vec(0,100,100),hp:3,T:new Vec(0,0,1),v:0}];
- const state={window,sounds:0,engineAudio:{playGun(){state.sounds++;}},V3:Vec,enemies,player:{pos:new Vec(0,100,0),T:new Vec(0,0,-1),R:new Vec(1,0,0),U:new Vec(0,1,0)},tmpA:new Vec(),opt:{speed:0},bullets:[],heightAt:()=>0,trackProjectile:(kind,p)=>p,add(){}};
+ const state={window,sounds:0,engineAudio:{playGun(){state.sounds++;}},V3:Vec,enemies,local:p=>[p.x,p.y,-p.z],player:{fire:0,pos:new Vec(0,100,0),T:new Vec(0,0,-1),R:new Vec(1,0,0),U:new Vec(0,1,0)},tmpA:new Vec(),opt:{speed:0},bullets:[],heightAt:()=>0,trackProjectile:(kind,p)=>p,add(){}};
  vm.createContext(state);vm.runInContext(host.slice(host.indexOf('const gunnerTimers='),host.indexOf('function updateDemo(')),state);return state;
 }
 test('two gun stations independently fire toward opposite targets and keep separate cooldowns',()=>{
@@ -16,18 +16,39 @@ test('two gun stations independently fire toward opposite targets and keep separ
  vm.runInContext('updateGunnerFire(.06,views)',s);assert.equal(s.bullets.length,8);
  s.views=s.views.slice(0,1);vm.runInContext('updateGunnerFire(.08,views)',s);assert.equal(s.bullets.length,10);assert.equal(vm.runInContext('gunnerTimers.size',s),1);
 });
-test('empty or occluded views never shoot; fallback is gated on zero active views',()=>{
- const s=setup();s.views=[{id:'G1',firing:true,q:[0,Math.SQRT1_2,0,Math.SQRT1_2],fov:60,aspect:1}];vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,0);
- s.views[0].q=[0,0,0,1];s.heightAt=()=>1000;vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,0);
- assert(host.includes('if(!gunViews.length){'));assert(host.includes('if(!paused){update(dt);updateCamera(real)}'));
- vm.runInContext('updateGunnerFire(.1,[])',s);assert.equal(vm.runInContext('gunnerTimers.size',s),0);
+test('empty or occluded gunner views keep control until the view expires',()=>{
+ const s=setup();s.views=[{id:'G1',firing:true,q:[0,Math.SQRT1_2,0,Math.SQRT1_2],fov:60,aspect:1}];vm.runInContext('updateGunControl(.1,views)',s);assert.equal(s.bullets.length,0);
+ s.views[0].q=[0,0,0,1];s.heightAt=()=>1000;vm.runInContext('updateGunControl(.1,views)',s);assert.equal(s.bullets.length,0);
+ assert(host.includes('if(!paused){update(dt);updateCamera(real)}'));
+ vm.runInContext('updateGunControl(.1,[])',s);assert.equal(vm.runInContext('gunnerTimers.size',s),0);
+ assert.equal(s.bullets.length,2);assert.equal(s.bullets[0].gunId,null);
 });
 
-test('live OFF stations do not shoot and do not activate fallback; ON/OFF is independent per station',()=>{
- const s=setup();s.views=[{id:'G1',firing:false,q:[0,0,0,1],fov:60,aspect:1},{id:'G2',firing:true,q:[0,1,0,0],fov:60,aspect:1}];
- vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,2);assert.equal(s.bullets[0].gunId,'G2');
- s.views[1].firing=false;vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,2);assert.equal(vm.runInContext('gunnerTimers.size',s),0);
- assert(host.includes('if(!gunViews.length){'));assert(host.includes('if(e.s<player.s-900)removeEnemy(i)'));
+test('connected client switches between host and gunner without stopping or duplicating fire',()=>{
+ const s=setup(),view={id:'G1',firing:false,q:[0,1,0,0],fov:60,aspect:1};
+ for(const [i,enabled] of [false,true,false,true].entries()){
+  view.firing=enabled;s.player.fire-=.1;
+  s.updateGunControl(.1,[view]);
+  assert.equal(s.bullets.length,(i+1)*2);assert.equal(s.sounds,i+1);
+  assert.equal(s.bullets.at(-1).gunId,enabled?'G1':null);
+  assert.equal(vm.runInContext('gunnerTimers.size',s),enabled?1:0);
+ }
+ assert(host.includes('updateGunControl(dt,flightHost.getViews(performance.now()))'));
+ assert(host.includes('if(e.s<player.s-900)removeEnemy(i)'));
+});
+
+test('client control button names the current controller and sends each change immediately',()=>{
+ const client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
+ const messages=[],button={addEventListener(type,fn){this[type]=fn;},setAttribute(name,value){this[name]=value;}};
+ const state={remoteMode:true,$:()=>button,performance:{now:()=>10},
+  flightReceiver:{fresh:()=>true,sendView:(v,now,force)=>messages.push([v.firing,force])},
+  camera:{quaternion:{toArray:()=>[0,0,0,1]},fov:60,aspect:1}};
+ vm.runInNewContext(client.slice(client.indexOf('let remoteHasPose='),client.indexOf('const blastHaptics=')),state);
+ vm.runInNewContext('remoteHasPose=true;refreshGunUI(true)',state);
+ assert.match(button.textContent,/ホスト（銃座に切替）/);assert.equal(button['aria-pressed'],'false');
+ button.click();assert.match(button.textContent,/銃座（ホストに戻す）/);assert.equal(button['aria-pressed'],'true');
+ button.click();assert.match(button.textContent,/ホスト（銃座に切替）/);
+ assert.deepEqual(messages,[[true,true],[false,true]]);
 });
 
 test('one sound per pair for automatic and gunner fire, none while idle or cooling down',()=>{
