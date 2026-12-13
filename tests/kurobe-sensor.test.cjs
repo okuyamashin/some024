@@ -9,15 +9,22 @@ test('copied flight, guns, enemy and missile simulation remain unchanged',()=>{
  assert(copy.includes('o.visible=false;'));assert(copy.includes("view:'cockpit'"));
  assert(!copy.includes("seg('views'"));assert(!copy.includes("if(e.code==='KeyC')"));
 });
-test('view direction is independent of aircraft turning and banking',()=>{
+test('view direction stays independent while zenith follows aircraft bank',()=>{
  class Vec{constructor(x=0,y=0,z=0){Object.assign(this,{x,y,z});}set(x,y,z){Object.assign(this,{x,y,z});return this;}copy(v){return this.set(v.x,v.y,v.z);}add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;}addScaledVector(v,n){this.x+=v.x*n;this.y+=v.y*n;this.z+=v.z*n;return this;}}
  const camera={position:new Vec(),up:new Vec(),lookAt(v){this.target=new Vec().copy(v);},updateMatrixWorld(){}};
- const state={V3:Vec,sensorLook:{yaw:0,pitch:0},player:{pos:new Vec(0,100,0),T:new Vec(0,0,-1)},camera,tmpA:new Vec(),sky:{position:new Vec()},sun:{position:new Vec(),target:{position:new Vec()}},SUN_DIR:new Vec(0,1,0),$:()=>({})};
+ const state={V3:Vec,sensorLook:{yaw:0,pitch:0},player:{pos:new Vec(0,100,0),T:new Vec(0,0,-1),R:new Vec(1,0,0),bank:0},camera,tmpA:new Vec(),sky:{position:new Vec()},sun:{position:new Vec(),target:{position:new Vec()}},SUN_DIR:new Vec(0,1,0),$:()=>({})};
  const source=copy.slice(copy.indexOf('const lookDirection='),copy.indexOf('/* ---------- 現在地'));
  vm.createContext(state);vm.runInContext(source,state);vm.runInContext('updateCamera()',state);
  const before={...camera.target};state.player.T.set(1,0,0);vm.runInContext('updateCamera()',state);assert.deepEqual({...camera.target},before);
  state.sensorLook.pitch=Math.PI/4;vm.runInContext('updateCamera()',state);
  assert(Math.abs(camera.target.y-camera.position.y-Math.SQRT1_2)<1e-8);assert.deepEqual({...camera.up},{x:0,y:1,z:0});
+ state.player.bank=Math.PI/6;const target={...camera.target};vm.runInContext('updateCamera()',state);
+ assert.deepEqual({...camera.target},target);
+ assert(Math.abs(camera.up.x+.5)<1e-8);assert(Math.abs(camera.up.y-Math.sqrt(3)/2)<1e-8);
+ state.sensorLook.yaw=Math.PI;vm.runInContext('updateCamera()',state);
+ assert(Math.abs(camera.up.x+.5)<1e-8); // 後ろを見ても機体と同じ天頂
+ state.player.bank=-Math.PI/6;vm.runInContext('updateCamera()',state);assert(Math.abs(camera.up.x-.5)<1e-8);
+
 });
 test('sensor controller drives 6x yaw and clamped pitch with independent axes',async()=>{
  let now=0;const elements={},listeners={};const root={querySelector:id=>elements[id]||(elements[id]={value:id==='#pitchAxis'?'alpha':'beta',textContent:''})};

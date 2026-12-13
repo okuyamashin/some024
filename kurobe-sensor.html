@@ -57,7 +57,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <header class="g">
  <p class="eyebrow">EXPLOSION LAB · KUROBE</p>
  <h1>黒部峡谷 センサー見回し</h1>
- <p>自機非表示・姿勢から独立した視点。左右6倍、上下等倍、仰角0〜45°。飛行・砲撃は元のデモと同じです。</p>
+ <p>自機非表示・上方向は機体のバンクに追従。左右6倍、上下等倍、仰角0〜45°。飛行・砲撃は元のデモと同じです。</p>
 </header>
 <details id="panel" class="g">
  <summary data-en="Explosion settings">爆発の設定</summary>
@@ -114,7 +114,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <p id="credit"><span data-en="Elevation: ">標高：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (elevation tiles), processed">地理院タイル（標高タイル）を加工して作成</a><span data-en=" · Photo: "> · 写真：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (seamless photo)">地理院タイル（全国最新写真）</a></p>
 <details id="sensorPanel" class="g" open><summary>見回し操作 <span id="lookReadout">左右6倍 · 仰角0〜45°</span></summary><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>左右軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · FLIGHT v1</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></details>
 <div id="load" data-en="Preparing…">準備しています…</div>
-<script src="sensor-look.js"></script>
+<script src="sensor-look.js?v=2"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1260,7 +1260,7 @@ function build(){
  warm=clamp(warm*.25,0,1);haze.style.background=`rgb(${80+warm*150|0},${76+warm*70|0},${78+warm*20|0})`;
  $('smokeTag').hidden=!(hazeLevel>.18);
 }
-// 視線は世界座標で保持し、機体の旋回・バンク・上下動の姿勢を継承しない。
+// 視線は世界座標で保持する。上方向だけを機体のバンクへ追従させる。
 const sensorLook=window.createSensorLook(canvas,$('sensorPanel'));
 const lookDirection=new V3();let initialHeading=null;
 function updateCamera(){
@@ -1268,7 +1268,9 @@ function updateCamera(){
  const heading=initialHeading+sensorLook.yaw,pitch=sensorLook.pitch;
  camera.position.copy(player.pos);camera.position.y+=.55;
  lookDirection.set(Math.sin(heading)*Math.cos(pitch),Math.sin(pitch),-Math.cos(heading)*Math.cos(pitch));
- camera.up.set(0,1,0);camera.lookAt(tmpA.copy(camera.position).add(lookDirection));
+ // 機体の右方向に対して上を傾ける。横や後ろを見る場合も同じ天頂を共有する。
+ camera.up.set(0,Math.cos(player.bank),0).addScaledVector(player.R,-Math.sin(player.bank));
+ camera.lookAt(tmpA.copy(camera.position).add(lookDirection));
  camera.updateMatrixWorld();
  sky.position.copy(camera.position);
  sun.position.copy(camera.position).addScaledVector(SUN_DIR,2000);sun.target.position.copy(camera.position);
