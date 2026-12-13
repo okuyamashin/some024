@@ -3,7 +3,8 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75};
+  this.flybys=new Map();this.flybyPreview=null;this.previewSide=1;
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -62,6 +63,86 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.rumbleGain=c.createGain();this.rumbleGain.gain.value=0;this.rumbleTarget=0;
   this.rumbleSource.connect(this.rumbleGain);this.rumbleGain.connect(this.rumble);this.rumbleSource.start();
   this.updateTone(true);
+ }
+ createSmallFlybySound(){
+  // 軽いエンジンの回転と風切り。全機で同じ波形を使い、再生速度と位置は機体ごとに変える。
+  const rate=16000,length=2*rate,overlap=.05*rate,tau=2*Math.PI;
+  const buffer=this.ctx.createBuffer(1,length,rate),data=buffer.getChannelData(0);
+  let low=0,high=0;
+  for(let i=0;i<length+overlap;i++){
+   const t=i/rate,n=Math.random()*2-1;
+   low+=.1*(n-low);high+=.67*(n-high);
+   const phase=tau*108*t+.22*Math.sin(tau*7*t);
+   const rotor=.25*Math.sin(phase)+.18*Math.sin(phase*2)+.1*Math.sin(phase*3)+.055*Math.sin(phase*5);
+   const pulse=.83+.17*Math.sin(tau*18*t);
+   const sample=.9*Math.tanh(rotor*pulse+.67*(high-low)+.065*Math.sin(tau*754*t));
+   if(i<length)data[i]=sample;
+   else{
+    const j=i-length,mix=j/overlap;
+    data[j]=sample*(1-mix)+data[j]*mix;
+   }
+  }
+  return buffer;
+ }
+ previewSmallFlyby(){
+  if(!this.canPlayEffect()||!this.levels.smallFlyby)return;
+  this.previewSide*=-1;
+  this.flybyPreview={start:this.ctx.currentTime,side:this.previewSide};
+ }
+ startFlyby(id){
+  const c=this.ctx,source=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner();
+  if(!this.flybySound)this.flybySound=this.createSmallFlybySound();
+  source.buffer=this.flybySound;source.loop=true;
+  filter.type='lowpass';filter.Q.value=.55;gain.gain.value=0;
+  source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.smallFlyby);
+  source.start(0,Math.random()*2);
+  const voice={source,filter,gain,pan,distance:null};
+  this.flybys.set(id,voice);
+  return voice;
+ }
+ stopFlyby(id,voice){
+  const t=this.ctx.currentTime;
+  voice.gain.gain.setTargetAtTime(0,t,.02);
+  voice.source.stop(t+.12);
+  this.flybys.delete(id);
+ }
+ clearFlybys(){
+  this.flybyPreview=null;
+  for(const [id,voice] of this.flybys)this.stopFlyby(id,voice);
+ }
+ updateSmallFlybys(enemies,player,dt){
+  if(!this.canPlayEffect()||!this.levels.smallFlyby){this.clearFlybys();return;}
+  const t=this.ctx.currentTime,range=300,nearby=[];
+  for(const e of enemies){
+   if(e.kind!=='small'||e.hp<=0)continue;
+   const x=e.pos.x-player.pos.x,y=e.pos.y-player.pos.y,z=e.pos.z-player.pos.z;
+   const distance=Math.hypot(x,y,z);
+   if(distance<range)nearby.push({id:e.id,distance,right:x*player.R.x+y*player.R.y+z*player.R.z});
+  }
+  nearby.sort((a,b)=>a.distance-b.distance);
+  if(nearby.length>4)nearby.length=4;
+  // 試聴は飛行状態に触れず、自機の脇を通る音だけを同じ処理に渡す。
+  if(this.flybyPreview){
+   const along=range-190*(t-this.flybyPreview.start),right=this.flybyPreview.side*18;
+   const distance=Math.hypot(along,right);
+   if(along<=-range)this.flybyPreview=null;
+   else if(distance<range)nearby.push({id:'preview',distance,right,closing:190*along/distance});
+  }
+  for(const [id,voice] of this.flybys){
+   if(!nearby.some(e=>e.id===id))this.stopFlyby(id,voice);
+  }
+  for(const e of nearby){
+   const v=this.flybys.get(e.id)||this.startFlyby(e.id);
+   // 距離の変化から接近速度を求め、すれ違う瞬間に滑らかに音程を下げる。
+   const closing=e.closing??(v.distance!==null&&dt>0?(v.distance-e.distance)/dt:0);
+   v.distance=e.distance;
+   const pitch=1+.32*Math.tanh(closing/185);
+   const near=(1-e.distance/range)/Math.hypot(1,e.distance/75);
+   v.source.playbackRate.setTargetAtTime(pitch,t,.04);
+   v.filter.frequency.setTargetAtTime(750+3500*near,t,.04);
+   v.pan.pan.setTargetAtTime(.94*e.right/Math.max(5,e.distance),t,.025);
+   v.gain.gain.setTargetAtTime(1.45*near,t,.035);
+  }
  }
  createRumbleSound(){
   // 低い乱気流と、機体が不規則に震える中低域。音量ゼロから滑らかに出し入れする。
@@ -309,7 +390,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
  syncGate(){
   if(!this.ctx)return;const target=this.muted||this.paused||this.hidden?0:1;
   if(target===this.gateTarget)return;this.gateTarget=target;
-  if(!target)this.setRumble(0);
+  if(!target){this.setRumble(0);this.clearFlybys();}
   this.gate.gain.setTargetAtTime(target,this.ctx.currentTime,target?.08:.015);
  }
  async setMuted(value){

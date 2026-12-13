@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 function setup(){
  let created=0;const sources=[];
  class Param{constructor(){this.value=0;this.targets=[];}setTargetAtTime(value,time,tau){assert(Number.isFinite(value));this.targets.push({value,time,tau});this.value=value;}}
- class Node{constructor(){this.gain=new Param();this.frequency=new Param();this.Q=new Param();this.pan=new Param();this.playbackRate=new Param();}connect(node){this.connected=node;}start(){sources.push(this);}setPeriodicWave(wave){this.wave=wave;}}
+ class Node{constructor(){this.gain=new Param();this.frequency=new Param();this.Q=new Param();this.pan=new Param();this.playbackRate=new Param();}connect(node){this.connected=node;}start(){sources.push(this);}stop(t){this.stopped=t;}setPeriodicWave(wave){this.wave=wave;}}
  class Audio{constructor(){created++;this.currentTime=0;this.sampleRate=8000;this.state='suspended';this.destination={};}createGain(){return new Node();}createOscillator(){return new Node();}createStereoPanner(){return new Node();}createBiquadFilter(){return new Node();}createBufferSource(){return new Node();}createDynamicsCompressor(){return {threshold:new Param(),knee:new Param(),ratio:new Param(),attack:new Param(),release:new Param(),connect(){}};}createPeriodicWave(real,imag){assert.equal(real.length,imag.length);return {real,imag};}createBuffer(n,len){const data=Array.from({length:n},()=>new Float32Array(len));return {getChannelData:i=>data[i]};}async resume(){this.state='running';}}
  const window={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../kurobe-audio.js'),'utf8'),{window});
  return {audio:new window.FlightEngineAudio({Audio}),sources,count:()=>created};
@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=9'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=10'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
- vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble']){
+ vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
+ for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -400,4 +400,60 @@ test('one independent rumble loop follows proximity with fast attack, smooth rel
  a.update({hidden:false});a.setRumble(.8);assert.equal(amp.value,.8);
  await a.setMuted(true);a.setRumble(.8);assert.equal(amp.value,0);
  await a.setMuted(false);assert.equal(amp.value,0);assert.equal(s.sources.length,count);
+});
+
+const listener={pos:{x:0,y:0,z:0},R:{x:1,y:0,z:0}};
+const smallPlane=(id,x,z)=>({id,kind:'small',pos:{x,y:0,z},hp:3});
+test('small aircraft approach louder and higher, pass on the correct side and fade when gone',async()=>{
+ const s=setup(),a=s.audio,plane=smallPlane(1,20,-350);
+ const tick=()=>a.updateSmallFlybys([plane],listener,.05);
+ a.setLevel('smallFlyby',.42);tick();assert.equal(s.count(),0);
+ await a.setMuted(false);tick();assert.equal(a.flybys.size,0);
+ assert.equal(a.smallFlyby.gain.value,.42);assert.equal(a.smallFlyby.connected,a.master);
+ plane.pos.z=-170;tick();
+ const v=a.flybys.get(1),far=v.gain.gain.value,pan=v.pan.pan.value,filter=v.filter.frequency.value;
+ assert(v.source.loop);assert.equal(v.pan.connected,a.smallFlyby);
+ const samples=v.source.buffer.getChannelData(0);
+ assert(samples.every(x=>Number.isFinite(x)&&Math.abs(x)<1));assert(samples.some(x=>Math.abs(x)>.25));
+ plane.pos.z=-160;tick();assert(v.source.playbackRate.value>1);
+ plane.pos.z=0;tick();
+ assert(v.gain.gain.value>far&&v.pan.pan.value>pan&&v.filter.frequency.value>filter);
+ assert(v.pan.pan.value>0&&v.pan.pan.value<=1);
+ plane.pos.z=15;tick();assert(v.source.playbackRate.value<1);
+ assert.equal(a.flybys.get(1),v);
+ plane.hp=0;tick();assert.equal(a.flybys.size,0);assert.equal(v.gain.gain.value,0);assert(v.source.stopped>0);
+ plane.hp=3;plane.pos.x=-20;tick();const left=a.flybys.get(1);assert(left.pan.pan.value<0);
+ plane.pos.z=310;tick();assert.equal(a.flybys.size,0);assert(left.source.stopped>0);
+});
+
+test('small flyby selects the closest four living small planes and clears loops on pause, mute or volume zero',async()=>{
+ const s=setup(),a=s.audio;
+ const planes=[5,4,3,2,1].map(id=>smallPlane(id,id*20,0));
+ planes.push({...smallPlane(6,0,1),kind:'large'},{...smallPlane(7,0,2),kind:'boss'},{...smallPlane(8,0,0),hp:0});
+ const tick=()=>a.updateSmallFlybys(planes,listener,.016);
+ await a.setMuted(false);const count=s.sources.length;
+ tick();tick();assert.deepEqual([...a.flybys.keys()],[1,2,3,4]);assert.equal(s.sources.length,count+4);
+ assert.equal(a.flybys.get(1).source.buffer,a.flybys.get(2).source.buffer);
+ a.update({paused:true});tick();assert.equal(a.flybys.size,0);
+ a.update({paused:false,hidden:true});tick();assert.equal(a.flybys.size,0);
+ a.update({hidden:false});tick();assert.equal(a.flybys.size,4);
+ a.setLevel('smallFlyby',0);tick();assert.equal(a.flybys.size,0);assert.equal(a.engine.gain.value,.7);
+ a.setLevel('smallFlyby',.75);tick();await a.setMuted(true);tick();assert.equal(a.flybys.size,0);
+ await a.setMuted(false);tick();a.updateSmallFlybys([],listener,.016);assert.equal(a.flybys.size,0);
+});
+
+test('flyby preview alternates sides, ends on its own and never starts sound from mute',async()=>{
+ const s=setup(),a=s.audio;
+ a.previewSmallFlyby();assert.equal(s.count(),0);assert.equal(a.flybyPreview,null);
+ await a.setMuted(false);
+ const step=t=>{a.ctx.currentTime=t;a.updateSmallFlybys([],listener,.016);return a.flybys.get('preview');};
+ a.previewSmallFlyby();
+ assert(step(1).source.playbackRate.value>1);assert(step(1.58).pan.pan.value<0);
+ assert(step(2).source.playbackRate.value<1);assert.equal(step(3.2),undefined);
+ assert.equal(a.flybyPreview,null);
+ a.previewSmallFlyby();assert(step(4.78).pan.pan.value>0);
+ a.update({paused:true});assert.equal(a.flybyPreview,null);assert.equal(a.flybys.size,0);
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ assert(host.includes('id="flybyPreview" type="button" disabled'));
+ assert(host.includes('engineAudio.updateSmallFlybys(opt.auto?enemies:[],player,dt)'));
 });
