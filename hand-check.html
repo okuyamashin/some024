@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハンドサイン検証</title>
+<style>
+  :root { --bg:#f4f3f0; --panel:#fff; --text:#1d1d1f; --muted:#6b6b70; --line:#dddad4; --accent:#3a6df0; --on:#1f9d55; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161618; --panel:#222225; --text:#ececee; --muted:#9a9aa2; --line:#36363a; --accent:#7aa2ff; --on:#4ccf86; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; }
+  header { padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  button { font:inherit; font-size:13px; padding:6px 12px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  label.check { font-size:13px; display:flex; align-items:center; gap:6px; }
+  #status { font-size:12px; color:var(--muted); margin-left:auto; }
+  main { display:grid; grid-template-columns:minmax(0,3fr) minmax(260px,2fr); gap:12px; padding:12px 16px; }
+  @media (max-width:800px) { main { grid-template-columns:1fr; } }
+  .pane { background:#000; border:1px solid var(--line); border-radius:12px; overflow:hidden; position:relative; aspect-ratio:4/3; }
+  #video, #overlay { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #overlay { pointer-events:none; }
+  .mirror #video, .mirror #overlay { transform:scaleX(-1); }
+  #fps { position:absolute; top:8px; left:10px; font-size:12px; color:#fff; background:rgba(0,0,0,.45); padding:2px 8px; border-radius:6px; font-variant-numeric:tabular-nums; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .hand { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:13px; }
+  .hand h2 { margin:0 0 6px; font-size:13px; color:var(--muted); font-weight:normal; }
+  .gesture { font-size:28px; font-weight:600; min-height:1.3em; }
+  .score { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .fingers { display:flex; gap:6px; margin:10px 0 6px; }
+  .fingers span { flex:1; text-align:center; padding:4px 0; border-radius:6px; border:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .fingers span.on { background:var(--on); border-color:var(--on); color:#fff; }
+  .meta { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #log { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:12px; color:var(--muted);
+    height:160px; overflow-y:auto; font-variant-numeric:tabular-nums; }
+  #log div { padding:1px 0; }
+  #log b { color:var(--text); font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ハンドサイン検証</h1>
+  <button id="start" disabled>カメラ開始</button>
+  <button id="stop" disabled>停止</button>
+  <label class="check"><input id="mirror" type="checkbox" checked> 鏡写し</label>
+  <label class="check"><input id="swap" type="checkbox" checked> 左右判定を入れ替え</label>
+  <span id="status">モデル読み込み中…</span>
+</header>
+
+<main>
+  <div class="pane mirror" id="pane">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <span id="fps">-- fps</span>
+  </div>
+  <div class="side">
+    <div class="hand" id="hand0"><h2>手 1</h2><div class="gesture">—</div><div class="score"></div>
+      <div class="fingers"></div><div class="meta"></div></div>
+    <div class="hand" id="hand1"><h2>手 2</h2><div class="gesture">—</div><div class="score"></div>
+      <div class="fingers"></div><div class="meta"></div></div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script type="module">
+import { GestureRecognizer, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), ctx = overlay.getContext('2d');
+const statusEl = $('status');
+
+// MediaPipe の組み込みジェスチャー名 → 表示名
+const GESTURE_JA = {
+  None: '—', Closed_Fist: '✊ グー', Open_Palm: '🖐 パー', Pointing_Up: '☝️ 指さし',
+  Thumb_Up: '👍 グッド', Thumb_Down: '👎 ダメ', Victory: '✌️ ピース', ILoveYou: '🤟 アイラブユー',
+};
+const FINGERS = ['親指', '人差', '中指', '薬指', '小指'];
+// 各指の [付け根, 第2関節, 先端] のランドマーク番号
+const FINGER_IDX = [[2, 3, 4], [5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
+const COLORS = ['#ff6b6b', '#4dabf7'];
+
+for (const i of [0, 1]) $('hand' + i).querySelector('.fingers').innerHTML = FINGERS.map(f => `<span>${f}</span>`).join('');
+
+// ---------- モデル ----------
+let recognizer;
+(async () => {
+  const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  recognizer = await GestureRecognizer.createFromOptions(fileset, {
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task',
+      delegate: 'GPU',
+    },
+    runningMode: 'VIDEO', numHands: 2,
+  });
+  statusEl.textContent = '準備完了：カメラ開始を押してください';
+  $('start').disabled = false;
+})().catch(e => { statusEl.textContent = 'モデル読み込み失敗: ' + e.message; console.error(e); });
+
+// ---------- カメラ ----------
+let stream = null, running = false;
+$('start').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: 'user' } });
+  } catch (e) { statusEl.textContent = 'カメラを開けません: ' + e.message; return; }
+  video.srcObject = stream;
+  await video.play();
+  running = true;
+  $('start').disabled = true; $('stop').disabled = false;
+  statusEl.textContent = '認識中';
+  requestAnimationFrame(loop);
+};
+$('stop').onclick = () => {
+  running = false;
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  $('start').disabled = false; $('stop').disabled = true;
+  statusEl.textContent = '停止中';
+};
+$('mirror').onchange = e => $('pane').classList.toggle('mirror', e.target.checked);
+
+// ---------- 判定の補助 ----------
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+function fingerStates(w) {
+  // world 座標（メートル）で、先端が第2関節より手首から遠ければ「伸びている」
+  const wrist = w[0];
+  return FINGER_IDX.map(([base, mid, tip], i) => {
+    if (i === 0) return dist(w[tip], w[17]) > dist(w[mid], w[17]) * 1.15; // 親指は小指の付け根からの距離で見る
+    return dist(w[tip], wrist) > dist(w[mid], wrist) * 1.1;
+  });
+}
+
+// ---------- 描画 ----------
+function draw(result) {
+  const r = video.getBoundingClientRect();
+  overlay.width = r.width * devicePixelRatio; overlay.height = r.height * devicePixelRatio;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const s = Math.min(overlay.width / vw, overlay.height / vh);
+  const ox = (overlay.width - vw * s) / 2, oy = (overlay.height - vh * s) / 2;
+  const px = p => [ox + p.x * vw * s, oy + p.y * vh * s];
+  result.landmarks.forEach((lm, h) => {
+    ctx.strokeStyle = COLORS[h]; ctx.lineWidth = 3 * devicePixelRatio;
+    for (const { start, end } of GestureRecognizer.HAND_CONNECTIONS) {
+      const [x1, y1] = px(lm[start]), [x2, y2] = px(lm[end]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.fillStyle = '#fff';
+    for (const p of lm) { const [x, y] = px(p); ctx.beginPath(); ctx.arc(x, y, 3.5 * devicePixelRatio, 0, Math.PI * 2); ctx.fill(); }
+  });
+}
+
+const lastGesture = ['', ''];
+function log(text) {
+  const el = $('log'), d = document.createElement('div');
+  d.innerHTML = `${new Date().toLocaleTimeString()}　${text}`;
+  el.prepend(d);
+  while (el.children.length > 100) el.lastChild.remove();
+}
+
+function updatePanels(result) {
+  for (const h of [0, 1]) {
+    const box = $('hand' + h);
+    const lm = result.landmarks[h];
+    const spans = box.querySelectorAll('.fingers span');
+    if (!lm) {
+      box.querySelector('h2').textContent = `手 ${h + 1}（未検出）`;
+      box.querySelector('.gesture').textContent = '—';
+      box.querySelector('.score').textContent = '';
+      box.querySelector('.meta').textContent = '';
+      spans.forEach(s => s.classList.remove('on'));
+      lastGesture[h] = '';
+      continue;
+    }
+    let side = result.handedness[h][0].categoryName; // 'Left' | 'Right'
+    if ($('swap').checked) side = side === 'Left' ? 'Right' : 'Left';
+    const sideJa = side === 'Left' ? '左手' : '右手';
+    box.querySelector('h2').textContent = `手 ${h + 1}：${sideJa}（${(result.handedness[h][0].score * 100).toFixed(0)}%）`;
+    box.querySelector('h2').style.color = COLORS[h];
+
+    const g = result.gestures[h][0];
+    const name = GESTURE_JA[g.categoryName] ?? g.categoryName;
+    box.querySelector('.gesture').textContent = name;
+    box.querySelector('.score').textContent = `${g.categoryName}  ${(g.score * 100).toFixed(0)}%`;
+    if (g.categoryName !== lastGesture[h] && g.categoryName !== 'None') log(`${sideJa}：<b>${name}</b> (${(g.score * 100).toFixed(0)}%)`);
+    lastGesture[h] = g.categoryName;
+
+    const w = result.worldLandmarks[h];
+    fingerStates(w).forEach((on, i) => spans[i].classList.toggle('on', on));
+    const pinch = dist(w[4], w[8]) * 100; // cm
+    const c = lm[9]; // 中指の付け根を手の中心とみなす
+    box.querySelector('.meta').textContent =
+      `つまみ距離 ${pinch.toFixed(1)} cm ${pinch < 3 ? '（つまんでいる）' : ''}／ 位置 x ${c.x.toFixed(2)} y ${c.y.toFixed(2)}`;
+  }
+}
+
+// ---------- ループ ----------
+let lastVideoTime = -1, frames = 0, fpsT = performance.now();
+function loop() {
+  if (!running) return;
+  if (recognizer && video.currentTime !== lastVideoTime && video.readyState >= 2) {
+    lastVideoTime = video.currentTime;
+    const result = recognizer.recognizeForVideo(video, performance.now());
+    draw(result);
+    updatePanels(result);
+    frames++;
+  }
+  const now = performance.now();
+  if (now - fpsT > 1000) { $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsT))} fps`; frames = 0; fpsT = now; }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
