@@ -7,9 +7,9 @@
 *{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
-<header><h1>360° センサー見回しテスト</h1><p>地球儀を目印に見回す · 左右45° → 360°</p><p id="readout">方位 000°</p></header>
+<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 左右45° → 360°</p><p id="readout">方位 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は水平固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
@@ -72,16 +72,6 @@ else{
  const p=gl.getAttribLocation(program,'p');gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,2,gl.FLOAT,false,0,0);
  // 横360度・縦180度の正距円筒画像。外部画像やライブラリは不要。
  const map=document.createElement('canvas');map.width=2048;map.height=1024;const c=map.getContext('2d');
- const sky=c.createLinearGradient(0,0,0,512);sky.addColorStop(0,'#092d63');sky.addColorStop(.7,'#328dc0');sky.addColorStop(1,'#b8dfdf');c.fillStyle=sky;c.fillRect(0,0,2048,512);
- const ground=c.createLinearGradient(0,512,0,1024);ground.addColorStop(0,'#7f9771');ground.addColorStop(1,'#172a2e');c.fillStyle=ground;c.fillRect(0,512,2048,512);
- c.textAlign='center';c.textBaseline='middle';
- for(let deg=0;deg<360;deg+=15){const x=deg/360*2048;c.strokeStyle=deg%90===0?'#ffffffaa':'#ffffff33';c.lineWidth=deg%90===0?3:1;c.beginPath();c.moveTo(x,0);c.lineTo(x,1024);c.stroke();
- c.fillStyle='#fff';c.font='bold 22px system-ui';const label=deg%90===0?['北 N','東 E','南 S','西 W'][deg/90]:deg+'°';
- // 複製して0/360度の継ぎ目でも文字が途切れないようにする。
- for(const offset of [-2048,0,2048]){c.fillText(label,x+offset,470);c.font='18px system-ui';c.fillText(deg+'°',x+offset,550);}}
- for(let lat=-75;lat<=75;lat+=15){const y=(90-lat)/180*1024;c.strokeStyle=lat===0?'#fff':'#ffffff44';c.lineWidth=lat===0?3:1;c.beginPath();c.moveTo(0,y);c.lineTo(2048,y);c.stroke();if(lat!==0){c.fillStyle='#ffffffbb';c.font='16px system-ui';for(let x=60;x<2048;x+=256)c.fillText((lat>0?'+':'')+lat+'°',x,y-13);}}
- // 方位ごとに異なるランドマーク。正距円筒画像上に描く。
- for(let i=0;i<12;i++){const x=(i*170+85)%2048,y=280+(i%3)*35;c.fillStyle='#fff9';c.beginPath();c.ellipse(x,y,24+i%3*8,8,0,0,Math.PI*2);c.fill();}
  // 大陸は見回しの目印用の概形。球面を逆投影して海・陸・陰影を描く。
  const continents=[
  [[-168,70],[-140,72],[-125,60],[-110,55],[-95,50],[-60,55],[-53,45],[-80,25],[-88,20],[-100,15],[-115,30],[-125,48],[-150,60]],
@@ -97,31 +87,23 @@ else{
  ];
  function inside(lon,lat,poly){let hit=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){
  const [xi,yi]=poly[i],[xj,yj]=poly[j];if((yi>lat)!==(yj>lat)&&lon<(xj-xi)*(lat-yi)/(yj-yi)+xi)hit=!hit;}return hit;}
- function globe(center){
-  const image=document.createElement('canvas');image.width=image.height=320;
-  const ctx=image.getContext('2d'),pixels=ctx.createImageData(320,320);
-  for(let y=0;y<320;y++)for(let x=0;x<320;x++){
-   const nx=(x-159.5)/153,ny=(159.5-y)/153,r2=nx*nx+ny*ny;if(r2>1)continue;
-   const nz=Math.sqrt(1-r2),lat=Math.asin(ny)*180/Math.PI;
-   const lon=((Math.atan2(nx,nz)*180/Math.PI+center+540)%360)-180;
-   const land=continents.some(poly=>inside(lon,lat,poly));
-   let color=land?(Math.abs(lat)>65?[224,237,219]:[92,166,91]):[22,103,182];
-   const grid=Math.abs(((lon+360)%30)-15)>14.6||Math.abs(((lat+90)%15)-7.5)>7.15;
-   const light=.34+.66*Math.max(0,-nx*.4+ny*.3+nz*.85);
-   const rim=Math.pow(1-nz,5);
-   const i=(y*320+x)*4;for(let k=0;k<3;k++)pixels.data[i+k]=Math.min(255,color[k]*light+(grid?24:0)+rim*[35,90,130][k]);pixels.data[i+3]=255;
-  }
-  ctx.putImageData(pixels,0,0);return image;
+ // 正距円筒の内面全体を世界地図にする。正面は日本付近。
+ const pixels=c.createImageData(map.width,map.height);
+ for(let y=0;y<map.height;y++)for(let x=0;x<map.width;x++){
+  const lat=90-(y+.5)/map.height*180;
+  const lon=((x+.5)/map.width*360+135+180)%360-180;
+  const land=continents.some(poly=>inside(lon,lat,poly));
+  const polar=Math.abs(lat)>68;
+  const color=land?(polar?[222,235,217]:[114,175,103]):[28,104,164];
+  const i=(y*map.width+x)*4;pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];pixels.data[i+3]=255;
  }
- const globeViews=[{lon:135,label:'アジア・オセアニア'},{lon:30,label:'ヨーロッパ・アフリカ'},{lon:-90,label:'南北アメリカ'},{lon:-165,label:'太平洋'}];
- globeViews.forEach((view,i)=>{
-  const image=globe(view.lon),x=i*512;
-  for(const offset of [-2048,0,2048]){
-   c.save();c.shadowColor='#8cddff';c.shadowBlur=16;c.drawImage(image,x-144+offset,368,288,288);c.restore();
-   c.fillStyle='#fff';c.font='bold 21px system-ui';c.fillText(view.label,x+offset,682);
-   c.font='16px system-ui';c.fillStyle='#d2e7f4';c.fillText(['北の地球儀','東の地球儀','南の地球儀','西の地球儀'][i],x+offset,711);
-  }
- });
+ c.putImageData(pixels,0,0);
+ c.textAlign='center';c.textBaseline='middle';
+ function mapX(lon){return ((lon-135+360)%360)/360*map.width;}
+ for(let lon=-180;lon<180;lon+=15){const x=mapX(lon);c.strokeStyle='#ffffff38';c.lineWidth=1;c.beginPath();c.moveTo(x,0);c.lineTo(x,1024);c.stroke();}
+ for(let lat=-75;lat<=75;lat+=15){const y=(90-lat)/180*1024;c.strokeStyle=lat===0?'#ffffff99':'#ffffff38';c.lineWidth=lat===0?3:1;c.beginPath();c.moveTo(0,y);c.lineTo(2048,y);c.stroke();}
+ const labels=[['アジア',95,43],['日本',139,36],['オセアニア',135,-26],['ヨーロッパ',15,52],['アフリカ',20,5],['北アメリカ',-105,43],['南アメリカ',-60,-15],['太平洋',-155,0],['大西洋',-30,5],['インド洋',75,-25],['南極',30,-78]];
+ for(const [label,lon,lat] of labels){const x=mapX(lon),y=(90-lat)/180*1024;c.font='bold 25px system-ui';c.lineWidth=4;c.strokeStyle='#12344c';c.fillStyle='#fff';for(const offset of [-2048,0,2048]){c.strokeText(label,x+offset,y);c.fillText(label,x+offset,y);}}
  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  const yawUniform=gl.getUniformLocation(program,'yaw'),aspectUniform=gl.getUniformLocation(program,'aspect');
  function frame(){
