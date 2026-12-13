@@ -9,17 +9,20 @@
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
 <header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 縦持ち専用 · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><label>入力軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · v8</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>入力軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · v9</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
+let pitch=0,targetPitchSpeed=0,pitchSpeed=0,pitchDirection=1;
+const pitchAxis=document.querySelector('#pitchAxis');
+const clampPitch=p=>Math.max(0,Math.min(Math.PI/4,p));
 let yaw=0,sensor=false,lastEvent=-Infinity,drag=null;
 let targetSpeed=0,viewSpeed=0,lastFrame=null,motionReady=false;
 const axis=document.querySelector('#axis'),diagnostic=document.querySelector('#diagnostic');
 let direction=1,raw={alpha:null,beta:null,gamma:null},calibration=null;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-function resetMotion(){targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;}
+function resetMotion(){targetPitchSpeed=0;pitchSpeed=0;targetSpeed=0;viewSpeed=0;lastFrame=null;lastEvent=-Infinity;motionReady=false;}
 function motion(e){
  if(!sensor)return;
  raw={alpha:e.rotationRate?.alpha,beta:e.rotationRate?.beta,gamma:e.rotationRate?.gamma};
@@ -29,44 +32,61 @@ function motion(e){
   for(const key of ['alpha','beta','gamma'])if(Number.isFinite(raw[key])){calibration.sum[key]+=raw[key]*dt;calibration.energy[key]+=Math.abs(raw[key])*dt;}
   if(now-calibration.start>=2500){
    const key=['alpha','beta','gamma'].sort((a,b)=>calibration.energy[b]-calibration.energy[a])[0];
-   if(calibration.energy[key]>.5&&Math.abs(calibration.sum[key])>.3){axis.value=key;direction=Math.sign(calibration.sum[key]);status.textContent='左右軸を設定しました。通常の見回しを試してください。';}
-   else status.textContent='回転を検出できませんでした。もう一度、ゆっくり右だけへ回してください。';
+   if(calibration.energy[key]>.5&&Math.abs(calibration.sum[key])>.3){
+    if(calibration.kind==='pitch'){
+     if(key===axis.value){status.textContent='左右と同じ軸です。上下だけへ動かして、もう一度合わせてください。';}
+     else{pitchAxis.value=key;pitchDirection=Math.sign(calibration.sum[key]);status.textContent='上下軸を設定しました。';}
+    }else{axis.value=key;direction=Math.sign(calibration.sum[key]);pitchAxis.value=key==='gamma'?'beta':'alpha';pitchDirection=1;status.textContent='左右軸を設定しました。必要なら上下軸も合わせてください。';}
+   }
+   else status.textContent='回転を検出できませんでした。もう一度、指定方向だけへゆっくり回してください。';
    calibration=null;resetMotion();
   }
   return;
  }
  const rate=raw[axis.value];
- if(!Number.isFinite(rate)){targetSpeed=0;motionReady=false;return;}
+ if(!Number.isFinite(rate)){targetPitchSpeed=0;targetSpeed=0;motionReady=false;return;}
  const gap=now-lastEvent;
- if(gap>250){viewSpeed=0;targetSpeed=0;lastFrame=now;}
+ if(gap>250){pitchSpeed=0;targetPitchSpeed=0;viewSpeed=0;targetSpeed=0;lastFrame=now;}
  lastEvent=now;motionReady=true;
  // 方位角を使わず、選択・実機校正した軸の角速度だけを使用する。
  const speed=rate*direction;
  // ごく小さいノイズは連続的なデッドゾーンで落とす。
  const effective=Math.sign(speed)*Math.max(0,Math.abs(speed)-.12);
  targetSpeed=Math.max(-720,Math.min(720,effective*4))*Math.PI/180;
+ const vertical=raw[pitchAxis.value];
+ const ps=Number.isFinite(vertical)&&pitchAxis.value!==axis.value?vertical*pitchDirection:0;
+ // 上下は細かく合わせやすい等倍。左右の感度は維持する。
+ targetPitchSpeed=Math.sign(ps)*Math.max(0,Math.abs(ps)-.12)*Math.PI/180;
 }
 function advance(now){
- diagnostic.textContent=['alpha','beta','gamma'].map(k=>k[0]+' '+(Number.isFinite(raw[k])?raw[k].toFixed(2):'—')).join(' / ')+' °/s · 出力 '+(viewSpeed*180/Math.PI).toFixed(1)+' °/s · v8';
+ diagnostic.textContent=['alpha','beta','gamma'].map(k=>k[0]+' '+(Number.isFinite(raw[k])?raw[k].toFixed(2):'—')).join(' / ')+' °/s · 出力 '+(viewSpeed*180/Math.PI).toFixed(1)+' °/s · v9';
  if(calibration){lastFrame=now;return;}
  if(lastFrame===null){lastFrame=now;return;}
  const elapsed=(now-lastFrame)/1000;lastFrame=now;
  if(elapsed<=0)return;
- if(elapsed>.25){viewSpeed=0;targetSpeed=0;return;}
- if(!sensor||!motionReady||now-lastEvent>250)targetSpeed=0;
+ if(elapsed>.25){pitchSpeed=0;targetPitchSpeed=0;viewSpeed=0;targetSpeed=0;return;}
+ if(!sensor||!motionReady||now-lastEvent>250){targetSpeed=0;targetPitchSpeed=0;}
  // 速度を約90msで目標へ近づける。積分も解析式で行い描画間隔に依存させない。
  const tau=.09,decay=Math.exp(-elapsed/tau),previous=viewSpeed;
  viewSpeed=targetSpeed+(previous-targetSpeed)*decay;
  yaw=wrap(yaw+targetSpeed*elapsed+(previous-targetSpeed)*tau*(1-decay));
+ const previousPitchSpeed=pitchSpeed;
+ pitchSpeed=targetPitchSpeed+(previousPitchSpeed-targetPitchSpeed)*decay;
+ pitch=clampPitch(pitch+targetPitchSpeed*elapsed+(previousPitchSpeed-targetPitchSpeed)*tau*(1-decay));
+ if((pitch===0&&pitchSpeed<0)||(pitch===Math.PI/4&&pitchSpeed>0))pitchSpeed=0;
+ if(Math.abs(pitchSpeed)<.0001&&targetPitchSpeed===0)pitchSpeed=0;
  if(Math.abs(viewSpeed)<.0001&&targetSpeed===0)viewSpeed=0;
- if(sensor)status.textContent=!motionReady||now-lastEvent>500?'回転速度を受信できていません。センサー許可を確認してください。':Math.abs(viewSpeed)<.005?'停止中 · 回転速度で操作':'旋回中 · 回す速さで加速・減速';
+ if(sensor)status.textContent=!motionReady||now-lastEvent>500?'回転速度を受信できていません。センサー許可を確認してください。':Math.abs(viewSpeed)<.005&&Math.abs(pitchSpeed)<.005?'停止中 · 回転速度で操作':'旋回中 · 回す速さで加速・減速';
 }
-axis.onchange=()=>{direction=1;calibration=null;resetMotion();};
- document.querySelector('#calibrate').onclick=()=>{
-  if(!sensor){status.textContent='先に「センサー開始」を押してください。';return;}
-  resetMotion();const now=performance.now();calibration={start:now,last:now,sum:{alpha:0,beta:0,gamma:0},energy:{alpha:0,beta:0,gamma:0}};
-  status.textContent='2.5秒間、スマホを右だけへゆっくり回してください。';
- };
+axis.onchange=()=>{direction=1;calibration=null;if(pitchAxis.value===axis.value)pitchAxis.value=axis.value==='gamma'?'beta':'alpha';resetMotion();};
+pitchAxis.onchange=()=>{pitchDirection=1;calibration=null;resetMotion();};
+function beginCalibration(kind){
+ if(!sensor){status.textContent='先に「センサー開始」を押してください。';return;}
+ resetMotion();const now=performance.now();calibration={kind,start:now,last:now,sum:{alpha:0,beta:0,gamma:0},energy:{alpha:0,beta:0,gamma:0}};
+ status.textContent=kind==='pitch'?'2.5秒間、スマホの背面を上だけへゆっくり向けてください。':'2.5秒間、スマホを右だけへゆっくり回してください。';
+}
+document.querySelector('#calibrate').onclick=()=>beginCalibration('yaw');
+document.querySelector('#calibratePitch').onclick=()=>beginCalibration('pitch');
  window.addEventListener('devicemotion',motion);
 document.querySelector('#start').onclick=async()=>{
  const button=document.querySelector('#start');button.disabled=true;
@@ -78,11 +98,11 @@ document.querySelector('#start').onclick=async()=>{
   sensor=true;resetMotion();status.textContent='回転速度の受信を待っています…';button.textContent='センサー再接続';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 };
-document.querySelector('#reset').onclick=()=>{yaw=0;calibration=null;resetMotion();};
+document.querySelector('#reset').onclick=()=>{pitch=0;yaw=0;calibration=null;resetMotion();};
 window.addEventListener('orientationchange',()=>{calibration=null;resetMotion();});
 document.addEventListener('visibilitychange',()=>{calibration=null;resetMotion();});
-canvas.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX};canvas.setPointerCapture(e.pointerId);};
-canvas.onpointermove=e=>{if(drag&&drag.id===e.pointerId){yaw=wrap(yaw-(e.clientX-drag.x)/canvas.clientWidth*Math.PI);drag.x=e.clientX;}};
+canvas.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);};
+canvas.onpointermove=e=>{if(drag&&drag.id===e.pointerId){yaw=wrap(yaw-(e.clientX-drag.x)/canvas.clientWidth*Math.PI);pitch=clampPitch(pitch+(e.clientY-drag.y)/canvas.clientHeight*Math.PI/3);drag.x=e.clientX;drag.y=e.clientY;}};
 canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;};
 window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();yaw=wrap(yaw+(e.key==='ArrowRight'?1:-1)*Math.PI/90);}});
 if(!gl){status.textContent='WebGLを利用できません。別のブラウザで開いてください。';document.querySelector('#start').disabled=true;}
@@ -91,10 +111,11 @@ else{
  const program=gl.createProgram();
  gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 p; varying vec2 v; void main(){v=p;gl_Position=vec4(p,0.,1.);}'));
  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`precision highp float;
- varying vec2 v; uniform sampler2D panorama; uniform float yaw; uniform float aspect;
+ varying vec2 v; uniform sampler2D panorama; uniform float yaw; uniform float pitch; uniform float aspect;
  void main(){
   float t=0.57735026919; // tan(上下視野角60度 / 2)
   vec3 ray=normalize(vec3(v.x*aspect*t,v.y*t,1.));
+  ray=vec3(ray.x,ray.y*cos(pitch)+ray.z*sin(pitch),ray.z*cos(pitch)-ray.y*sin(pitch));
   float longitude=atan(ray.x,ray.z)+yaw;
   float latitude=asin(ray.y);
   vec2 uv=vec2(fract(longitude/6.28318530718),0.5-latitude/3.14159265359);
@@ -138,13 +159,14 @@ else{
  const labels=[['アジア',95,43],['日本',139,36],['オセアニア',135,-26],['ヨーロッパ',15,52],['アフリカ',20,5],['北アメリカ',-105,43],['南アメリカ',-60,-15],['太平洋',-155,0],['大西洋',-30,5],['インド洋',75,-25],['南極',30,-78]];
  for(const [label,lon,lat] of labels){const x=mapX(lon),y=(90-lat)/180*1024;c.font='bold 25px system-ui';c.lineWidth=4;c.strokeStyle='#12344c';c.fillStyle='#fff';for(const offset of [-2048,0,2048]){c.strokeText(label,x+offset,y);c.fillText(label,x+offset,y);}}
  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ const pitchUniform=gl.getUniformLocation(program,'pitch');
  const yawUniform=gl.getUniformLocation(program,'yaw'),aspectUniform=gl.getUniformLocation(program,'aspect');
  function frame(){
   advance(performance.now());
   const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
-  gl.uniform1f(yawUniform,yaw);gl.uniform1f(aspectUniform,w/h);gl.drawArrays(gl.TRIANGLES,0,6);
-  readout.textContent='旋回 '+String(Math.round((yaw*180/Math.PI+360)%360)%360).padStart(3,'0')+'° · 上下60° / 左右'+(2*Math.atan(w/h*Math.tan(Math.PI/6))*180/Math.PI).toFixed(0)+'°';
+  gl.uniform1f(pitchUniform,pitch);gl.uniform1f(yawUniform,yaw);gl.uniform1f(aspectUniform,w/h);gl.drawArrays(gl.TRIANGLES,0,6);
+  readout.textContent='旋回 '+String(Math.round((yaw*180/Math.PI+360)%360)%360).padStart(3,'0')+'° · 仰角'+(pitch*180/Math.PI).toFixed(0)+'° · 視野 上下60° / 左右'+(2*Math.atan(w/h*Math.tan(Math.PI/6))*180/Math.PI).toFixed(0)+'°';
   requestAnimationFrame(frame);
  }
  frame();
