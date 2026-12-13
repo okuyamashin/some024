@@ -7,9 +7,9 @@
 *{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}select{font:inherit;padding:8px}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
-<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 縦持ち専用 · 回転速度で操作 · 感度4倍</p><p id="readout">旋回 000°</p></header>
+<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 縦持ち専用 · 回転速度で操作 · 左右6倍・上下等倍</p><p id="readout">旋回 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>入力軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · v9</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>入力軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · v10</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
@@ -52,14 +52,14 @@ function motion(e){
  const speed=rate*direction;
  // ごく小さいノイズは連続的なデッドゾーンで落とす。
  const effective=Math.sign(speed)*Math.max(0,Math.abs(speed)-.12);
- targetSpeed=Math.max(-720,Math.min(720,effective*4))*Math.PI/180;
+ targetSpeed=Math.max(-720,Math.min(720,effective*6))*Math.PI/180;
  const vertical=raw[pitchAxis.value];
  const ps=Number.isFinite(vertical)&&pitchAxis.value!==axis.value?vertical*pitchDirection:0;
  // 上下は細かく合わせやすい等倍。左右の感度は維持する。
  targetPitchSpeed=Math.sign(ps)*Math.max(0,Math.abs(ps)-.12)*Math.PI/180;
 }
 function advance(now){
- diagnostic.textContent=['alpha','beta','gamma'].map(k=>k[0]+' '+(Number.isFinite(raw[k])?raw[k].toFixed(2):'—')).join(' / ')+' °/s · 出力 '+(viewSpeed*180/Math.PI).toFixed(1)+' °/s · v9';
+ diagnostic.textContent=['alpha','beta','gamma'].map(k=>k[0]+' '+(Number.isFinite(raw[k])?raw[k].toFixed(2):'—')).join(' / ')+' °/s · 出力 '+(viewSpeed*180/Math.PI).toFixed(1)+' °/s · v10';
  if(calibration){lastFrame=now;return;}
  if(lastFrame===null){lastFrame=now;return;}
  const elapsed=(now-lastFrame)/1000;lastFrame=now;

@@ -12,7 +12,7 @@ test('uses angular rate only and accelerates smoothly instead of matching headin
  const s=setup();assert.equal(s.listeners.deviceorientation,undefined);s.motion(20);assert.equal(s.read('yaw'),0);
  s.step(16);assert(s.read('viewSpeed')>0);assert(s.read('viewSpeed')<s.read('targetSpeed'));
  for(let t=32;t<=1000;t+=16){s.at(t);s.motion(20);s.step(t);}
- assert(s.read('yaw*180/Math.PI')>65);assert(s.read('yaw*180/Math.PI')<80);
+ assert(s.read('yaw*180/Math.PI')>100);assert(s.read('yaw*180/Math.PI')<120);
 });
 test('stopping decelerates and settles without continuing drift',()=>{
  const s=setup();s.motion(20);for(let t=16;t<=320;t+=16){s.at(t);s.motion(20);s.step(t);}
