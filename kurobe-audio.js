@@ -3,7 +3,8 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,heavyGun:.75,flak:.75,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,heavyGun:.75,flak:.75,nearMiss:.7,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
+  this.nearMissTracks=null;this.nearMissSide=-1;this.nearMissRange=25;
   this.flybys=new Map();this.flybyPreview=null;
   this.flybyTypes={
    small:{channel:'smallFlyby',range:300,limit:4,falloff:75,shift:.32,speed:190,offset:18,side:1,
@@ -33,6 +34,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.groundGunSounds=Array.from({length:5},()=>this.createGroundGunSound());
   this.heavyGunSounds=Array.from({length:3},()=>this.createHeavyGunSound());
   this.flakSounds=Array.from({length:4},()=>this.createFlakSound());
+  this.nearMissSounds=Array.from({length:4},()=>this.createNearMissSound());
   this.hitSounds=Array.from({length:4},()=>this.createHitSound());
   this.lastHitAt=new WeakMap();
   this.lastGunSound=0;
@@ -302,6 +304,23 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createNearMissSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=.21,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),noiseScale=Math.sqrt(rate/48000);
+  const low=pole(180),mid=pole(980),high=pole(4100),peak=.014+.006*Math.random();
+  let bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   bass+=low*(n-bass);body+=mid*(n-body);air+=high*(n-air);
+   // 耳元で一瞬だけ高域が立ち、空気を押す中低音が後に残る。
+   const u=t-peak,rise=Math.min(1,t/peak),tail=Math.max(0,u);
+   const hiss=3.8*(air-body)*rise*rise*Math.exp(-tail/.019);
+   const rush=4.6*(body-bass)*rise*Math.exp(-tail/.048);
+   data[i]=.84*Math.min(1,(duration-t)/.024)*Math.tanh(hiss+rush);
+  }
+  return buffer;
+ }
  createHitSound(){
   const c=this.ctx,rate=c.sampleRate,duration=.15,tau=2*Math.PI;
   const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
@@ -489,6 +508,34 @@ window.FlightEngineAudio=class FlightEngineAudio{
   if(!this.canPlayEffect()||!this.levels.flak)return;
   const near=1/Math.hypot(1,distance/120);
   this.playSpatialSound(this.flakSounds,this.flak,distance,right,1,near,850+4100*near*near);
+ }
+ updateNearMisses(aaRounds,bossShots,player,active){
+  if(this.paused)return;
+  if(!active||!this.canPlayEffect()||!this.levels.nearMiss){this.nearMissTracks=null;return;}
+  const tracks=this.nearMissTracks??=new WeakMap();
+  for(const group of [aaRounds,bossShots])for(const shot of group){
+   const prev=tracks.get(shot);
+   if(prev?.played)continue;
+   const x=shot.x-player.pos.x,y=shot.y-player.pos.y,z=shot.z-player.pos.z;
+   if(!prev){tracks.set(shot,{x,y,z,played:false});continue;}
+   // フレームの間に通り過ぎても、自機に最も近づいた位置で一度だけ鳴らす。
+   const dx=x-prev.x,dy=y-prev.y,dz=z-prev.z,len2=dx*dx+dy*dy+dz*dz;
+   prev.x=x;prev.y=y;prev.z=z;
+   if(!len2)continue;
+   const back=(x*dx+y*dy+z*dz)/len2;
+   if(back<0||back>1)continue;
+   const px=x-back*dx,py=y-back*dy,pz=z-back*dz,distance=Math.hypot(px,py,pz);
+   prev.played=this.playNearMiss(distance,px*player.R.x+py*player.R.y+pz*player.R.z);
+  }
+ }
+ playNearMiss(distance,right){
+  if(distance>=this.nearMissRange||!this.canPlayEffect()||!this.levels.nearMiss)return false;
+  const near=1-distance/this.nearMissRange;
+  this.playSpatialSound(this.nearMissSounds,this.nearMiss,distance,right,1,near,1100+4200*near);
+  return true;
+ }
+ previewNearMiss(){
+  if(this.playNearMiss(7,7*this.nearMissSide))this.nearMissSide*=-1;
  }
  playSpatialSound(sounds,output,distance,right,pitch,volume,cutoff=0){
   const c=this.ctx,source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();

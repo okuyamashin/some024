@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=16'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=17'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','flak','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+ for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','flak','nearMiss','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -404,6 +404,66 @@ test('one independent rumble loop follows proximity with fast attack, smooth rel
 });
 
 const listener={pos:{x:0,y:0,z:0},R:{x:1,y:0,z:0}};
+test('near misses use the closest point between frames, once per passing enemy shot',async()=>{
+ const s=setup(),a=s.audio;
+ await a.setMuted(false);const before=s.sources.length;
+ const left={x:-7,y:0,z:45},right={x:19,y:0,z:45},far={x:26,y:0,z:45};
+ const removed={x:8,y:0,z:10},aa=[left,far,removed],boss=[right];
+ const tick=()=>a.updateNearMisses(aa,boss,listener,true);
+ tick();removed.z=4;tick();aa.pop();
+ a.update({paused:true});tick();a.update({paused:false});
+ assert.equal(s.sources.length,before);
+ left.z=right.z=far.z=-45;tick();
+ const [near,distant]=s.sources.slice(before);
+ assert(near.connected.connected.connected.pan.value<0);
+ assert(distant.connected.connected.connected.pan.value>0);
+ assert(near.connected.frequency.value>distant.connected.frequency.value);
+ assert(near.connected.connected.gain.value>distant.connected.connected.gain.value);
+ for(const source of [near,distant]){
+  assert(a.nearMissSounds.includes(source.buffer));assert(!source.loop);
+  assert.equal(source.connected.connected.connected.connected,a.nearMiss);
+ }
+ tick();left.z=right.z=45;tick();
+ assert.equal(s.sources.length,before+2);
+});
+
+test('near misses follow the moving listener and never replay a pass from a disabled interval',async()=>{
+ const s=setup(),a=s.audio,player={pos:{x:30,y:0,z:0},R:{x:0,y:0,z:1}};
+ const round={x:0,y:0,z:-10},step=(x,active=true)=>{
+  player.pos.x=x;a.updateNearMisses([round],[],player,active);
+ };
+ step(30);a.previewNearMiss();assert.equal(s.count(),0);
+ await a.setMuted(false);const before=s.sources.length;
+ assert.equal(a.nearMiss.gain.value,.7);assert.equal(a.nearMiss.connected,a.master);
+ step(30);step(0,false);step(-30);
+ a.update({paused:true});step(30);a.previewNearMiss();
+ a.update({paused:false,hidden:true});step(-30);a.previewNearMiss();
+ a.update({hidden:false});a.setLevel('master',0);step(30);a.previewNearMiss();
+ a.setLevel('master',.55);a.setLevel('nearMiss',0);step(-30);a.previewNearMiss();
+ await a.setMuted(true);a.setLevel('nearMiss',.43);step(30);a.previewNearMiss();
+ await a.setMuted(false);step(-30);assert.equal(s.sources.length,before);
+ step(30);assert.equal(s.sources.length,before+1);
+ assert(s.sources.at(-1).connected.connected.connected.pan.value<0);
+ assert.equal(a.nearMiss.gain.value,.43);assert.equal(a.wind.gain.value,.55);
+});
+
+test('near miss preview alternates sides using the same short wind buffers as the host',async()=>{
+ const s=setup(),a=s.audio;await a.setMuted(false);
+ a.previewNearMiss();a.previewNearMiss();
+ const [left,right]=s.sources.slice(-2);
+ assert(left.connected.connected.connected.pan.value<0&&right.connected.connected.connected.pan.value>0);
+ assert.equal(a.nearMissTracks,null);
+ for(const buffer of a.nearMissSounds){
+  const data=buffer.getChannelData(0),energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  assert(buffer.duration<.3&&data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  assert(Math.abs(data[0])===0&&Math.abs(data.at(-1))<.001);
+  assert(energy(data.slice(80,320))>1&&energy(data.slice(-240))<.2);
+ }
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ assert(host.includes('engineAudio.updateNearMisses(aaRounds,bossShots,player,opt.auto)'));
+ assert(host.includes('id="nearMissPreview" type="button" disabled'));
+ assert(host.includes('engineAudio.previewNearMiss()'));
+});
 const smallPlane=(id,x,z)=>({id,kind:'small',pos:{x,y:0,z},hp:3});
 test('small aircraft approach louder and higher, pass on the correct side and fade when gone',async()=>{
  const s=setup(),a=s.audio,plane=smallPlane(1,20,-350);
