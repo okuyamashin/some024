@@ -19,6 +19,13 @@
   }
   return true;
  }
+ function invalidReason(p){
+  const bad=[];
+  for(const [key,validator] of [['projectiles',validShot],['weaponEvents',validWeaponEvent],['sites',validSite],['enemies',validEnemy],['deaths',validDeath]]){
+   if(p[key]!==undefined){if(!Array.isArray(p[key]))bad.push(key);else{const item=p[key].findIndex(x=>!validator(x));if(item>=0)bad.push(key+'['+item+']');}}
+  }
+  return bad.join(', ')||'packet';
+ }
  function interpolateQuaternion(a,b,u){
   const sign=a.reduce((sum,v,i)=>sum+v*b[i],0)<0?-1:1;
   const q=a.map((v,i)=>v+(sign*b[i]-v)*u),norm=Math.hypot(...q);
@@ -58,13 +65,15 @@
   function send(now=performance.now(),force=false){
    if(!conn?.open||(!force&&now-lastSent<50)||conn.bufferSize>4)return;
    const pose=getPose();if(!pose)return;
-   try{conn.send({...pose,t:'pose',v:VERSION,seq:seq++});lastSent=now;}catch{drop(conn);}
+   const packet={...pose,t:'pose',v:VERSION,seq:seq++};
+   if(!validPose(packet)){onStatus('invalid:'+invalidReason(packet));return;}
+   try{conn.send(packet);lastSent=now;}catch{drop(conn);}
   }
   function start(){
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4b');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
    peer.on('connection',c=>{
     let accepted=false;
     c.on('data',msg=>{
@@ -145,6 +154,7 @@
     if(c!==conn||!p||p.v!==VERSION)return;
     const now=performance.now();
     if(p.t==='pong'){lastPong=now;return;}
+    if(p.t==='pose'&&!validPose(p)){onStatus('invalid:'+invalidReason(p));return;}
     if(buffer.push(p,now)){lastPong=now;linked=true;onStatus(p.paused?'paused':'linked');}
    });
    c.on('close',()=>lost(c));c.on('error',()=>lost(c));
