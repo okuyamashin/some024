@@ -2,7 +2,7 @@
 // ホスト専用。明示的なミュート解除まではAudioContextも音源も作らない。
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
-  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;
+  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;this.gunLevel=.65;
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -11,7 +11,12 @@ window.FlightEngineAudio=class FlightEngineAudio{
   const c=this.ctx=new this.Audio();
   this.engine=c.createGain();this.engine.gain.value=this.engineLevel;
   this.wind=c.createGain();this.wind.gain.value=this.windLevel;
+  this.gun=c.createGain();this.gun.gain.value=this.gunLevel;
   this.master=c.createGain();this.master.gain.value=this.masterLevel;
+  this.gun.connect(this.master);
+  // ミュート解除時に数種類だけ合成し、連射中はバッファを再利用する。
+  this.gunSounds=Array.from({length:6},()=>this.createGunSound());
+  this.lastGunSound=0;
   this.limiter=c.createDynamicsCompressor();this.limiter.threshold.value=-16;this.limiter.knee.value=18;this.limiter.ratio.value=3.5;this.limiter.attack.value=.01;this.limiter.release.value=.2;
   this.gate=c.createGain();this.gate.gain.value=0;
   this.wind.connect(this.master);this.engine.connect(this.master);this.master.connect(this.limiter);this.limiter.connect(this.gate);this.gate.connect(c.destination);
@@ -50,6 +55,42 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.windHigh.connect(this.windRumbleFilter);this.windRumbleFilter.connect(this.windRumble);this.windRumble.connect(this.windPan);this.windPan.connect(this.wind);this.windSource.start();
   this.updateTone(true);
  }
+ createGunSound(){
+  const c=this.ctx,rate=c.sampleRate,buffer=c.createBuffer(1,Math.ceil(.22*rate),rate);
+  const data=buffer.getChannelData(0),tau=2*Math.PI;
+  const pole=hz=>1-Math.exp(-tau*hz/rate);
+  const sub=pole(45),low=pole(240),mid=pole(1800),high=pole(4400),damping=pole(2600);
+  const weight=.94+.12*Math.random(),clackAt=.024+.012*Math.random();
+  const bodyHz=82+Math.random()*11,noiseScale=Math.sqrt(rate/48000);
+  let subBass=0,bass=0,body=0,bright=0,output=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   // 同じノイズを帯域に分け、破裂音より低い振動を長く残す。
+   subBass+=sub*(n-subBass);bass+=low*(n-bass);
+   body+=mid*(n-body);bright+=high*(n-bright);
+   const impact=(.56*Math.sin(tau*bodyHz*t)+.32*Math.sin(tau*167*t))*Math.exp(-t/.023);
+   const rumble=4.1*(bass-subBass)*Math.exp(-t/.057);
+   const crack=(3.2*(body-bass)+1.3*(bright-body))*Math.exp(-t/.013);
+   // 遅れて短く鳴る金属音。高域の音程は滑らせない。
+   const u=t-clackAt;
+   const clack=u<0?0:(1.5*(bright-bass)+.13*Math.sin(tau*1180*u)+.09*Math.sin(tau*1930*u))*Math.exp(-u/.006);
+   const fade=Math.min(1,t/.0006,(.22-t)/.015);
+   // 飽和で増えた高域を丸め、連射時の耳障りな成分を抑える。
+   output+=damping*(Math.tanh(impact+rumble+crack+clack)-output);
+   data[i]=weight*fade*.88*output;
+  }
+  return buffer;
+ }
+ playGun(){
+  if(!this.gateTarget||!this.gunLevel||!this.masterLevel||this.ctx.state!=='running')return;
+  const sounds=this.gunSounds;
+  this.lastGunSound=(this.lastGunSound+1+Math.floor(Math.random()*(sounds.length-1)))%sounds.length;
+  const shot=this.ctx.createBufferSource();
+  shot.buffer=sounds[this.lastGunSound];
+  shot.playbackRate.value=.97+.06*Math.random();
+  shot.connect(this.gun);
+  shot.start();
+ }
  updateTone(force=false){
   if(!this.ctx)return;const t=this.ctx.currentTime;if(!force&&t-this.lastUpdate<.05)return;this.lastUpdate=t;
   const load=Math.max(0,Math.min(1,(this.speed-60)/260)),shaft=38+load*34;
@@ -83,6 +124,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   const level=Math.max(0,Math.min(1,Number.isFinite(value)?value:0));
   if(channel==='master'){this.masterLevel=level;if(this.ctx)this.master.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='wind'){this.windLevel=level;if(this.ctx)this.wind.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
+  if(channel==='gun'){this.gunLevel=level;if(this.ctx)this.gun.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='engine'){this.engineLevel=level;if(this.ctx)this.engine.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
  }
  update({speed=this.speed,bank=this.bank,turnRate=this.turnRate,paused=this.paused,hidden=this.hidden}={}){this.bank=Number.isFinite(bank)?bank:0;this.turnRate=Number.isFinite(turnRate)?turnRate:0;this.speed=Number.isFinite(speed)?speed:140;this.paused=!!paused;this.hidden=!!hidden;this.updateTone();this.syncGate();}

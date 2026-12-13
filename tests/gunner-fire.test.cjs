@@ -6,7 +6,7 @@ class Vec{
 function setup(){
  const window={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../flight-link.js'),'utf8'),{window});
  const enemies=[{id:1,pos:new Vec(0,100,-100),hp:3,T:new Vec(0,0,-1),v:0},{id:2,pos:new Vec(0,100,100),hp:3,T:new Vec(0,0,1),v:0}];
- const state={window,V3:Vec,enemies,player:{pos:new Vec(0,100,0),T:new Vec(0,0,-1),R:new Vec(1,0,0),U:new Vec(0,1,0)},tmpA:new Vec(),opt:{speed:0},bullets:[],heightAt:()=>0,trackProjectile:(kind,p)=>p,add(){}};
+ const state={window,sounds:0,engineAudio:{playGun(){state.sounds++;}},V3:Vec,enemies,player:{pos:new Vec(0,100,0),T:new Vec(0,0,-1),R:new Vec(1,0,0),U:new Vec(0,1,0)},tmpA:new Vec(),opt:{speed:0},bullets:[],heightAt:()=>0,trackProjectile:(kind,p)=>p,add(){}};
  vm.createContext(state);vm.runInContext(host.slice(host.indexOf('const gunnerTimers='),host.indexOf('function updateDemo(')),state);return state;
 }
 test('two gun stations independently fire toward opposite targets and keep separate cooldowns',()=>{
@@ -28,4 +28,16 @@ test('live OFF stations do not shoot and do not activate fallback; ON/OFF is ind
  vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,2);assert.equal(s.bullets[0].gunId,'G2');
  s.views[1].firing=false;vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.bullets.length,2);assert.equal(vm.runInContext('gunnerTimers.size',s),0);
  assert(host.includes('if(!gunViews.length){'));assert(host.includes('if(e.s<player.s-900)removeEnemy(i)'));
+});
+
+test('one sound per pair for automatic and gunner fire, none while idle or cooling down',()=>{
+ const s=setup();
+ vm.runInContext('fireAutoPair(enemies[0],1)',s);assert.equal(s.sounds,1);
+ s.views=[{id:'G1',firing:false,q:[0,0,0,1],fov:60,aspect:1}];
+ vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.sounds,1);
+ s.views[0].firing=true;
+ vm.runInContext('updateGunnerFire(.016,views)',s);assert.equal(s.sounds,2);
+ vm.runInContext('updateGunnerFire(.016,views)',s);assert.equal(s.sounds,2);
+ s.enemies.length=0;
+ vm.runInContext('updateGunnerFire(.1,views)',s);assert.equal(s.sounds,2);
 });
