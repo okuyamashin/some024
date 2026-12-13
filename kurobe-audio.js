@@ -2,7 +2,7 @@
 // ホスト専用。明示的なミュート解除まではAudioContextも音源も作らない。
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
-  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;this.gunLevel=.65;
+  this.Audio=Audio;this.ctx=null;this.muted=true;this.masterLevel=.55;this.engineLevel=.7;this.windLevel=.55;this.gunLevel=.65;this.missileLevel=.7;
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -12,8 +12,11 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.engine=c.createGain();this.engine.gain.value=this.engineLevel;
   this.wind=c.createGain();this.wind.gain.value=this.windLevel;
   this.gun=c.createGain();this.gun.gain.value=this.gunLevel;
+  this.missile=c.createGain();this.missile.gain.value=this.missileLevel;
   this.master=c.createGain();this.master.gain.value=this.masterLevel;
   this.gun.connect(this.master);
+  this.missile.connect(this.master);
+  this.missileSounds={release:this.createMissileSound('release'),ignition:this.createMissileSound('ignition')};
   // ミュート解除時に数種類だけ合成し、連射中はバッファを再利用する。
   this.gunSounds=Array.from({length:6},()=>this.createGunSound());
   this.lastGunSound=0;
@@ -81,8 +84,49 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createMissileSound(stage){
+  const c=this.ctx,rate=c.sampleRate,tau=2*Math.PI,release=stage==='release';
+  const duration=release?.16:1.15,buffer=c.createBuffer(1,Math.ceil(duration*rate),rate);
+  const data=buffer.getChannelData(0),noiseScale=Math.sqrt(rate/48000);
+  const pole=hz=>1-Math.exp(-tau*hz/rate);
+  const sub=pole(48),low=pole(310),mid=pole(1450),high=pole(3800);
+  let subBass=0,bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   subBass+=sub*(n-subBass);bass+=low*(n-bass);
+   body+=mid*(n-body);air+=high*(n-air);
+   let sample;
+   if(release){
+    // 二つの短い金属音と、機体に響く低い作動音。
+    const u=t-.039;
+    const latch=Math.exp(-t/.012)+(u<0?0:.65*Math.exp(-u/.009));
+    sample=(2.8*(air-bass)+.32*Math.sin(tau*815*t))*latch+.43*Math.sin(tau*142*t)*Math.exp(-t/.035);
+   }else{
+    // 点火の衝撃に続いて噴射が膨らみ、高域から先に引いていく。
+    const thump=(.64*Math.sin(tau*74*t)+3.6*(bass-subBass))*Math.exp(-t/.045);
+    const roar=3.8*(bass-subBass)+1.95*(body-bass);
+    const rush=1.75*(air-body)*Math.exp(-t/.22);
+    const swell=(1-Math.exp(-t/.042))*Math.exp(-t/.32);
+    sample=thump+(roar+rush)*swell*(1+.075*Math.sin(tau*12*t)+.05*Math.sin(tau*21*t));
+   }
+   const fade=Math.min(1,t/.001,(duration-t)/.04);
+   data[i]=.9*fade*Math.tanh(sample);
+  }
+  return buffer;
+ }
+ canPlayEffect(){
+  return this.gateTarget&&this.masterLevel>0&&this.ctx.state==='running';
+ }
+ playMissile(stage,side){
+  if(!this.canPlayEffect()||!this.missileLevel)return;
+  const source=this.ctx.createBufferSource(),pan=this.ctx.createStereoPanner();
+  source.buffer=this.missileSounds[stage];
+  source.playbackRate.value=.98+.04*Math.random();
+  pan.pan.value=side*(stage==='release'?.42:.2);
+  source.connect(pan);pan.connect(this.missile);source.start();
+ }
  playGun(){
-  if(!this.gateTarget||!this.gunLevel||!this.masterLevel||this.ctx.state!=='running')return;
+  if(!this.canPlayEffect()||!this.gunLevel)return;
   const sounds=this.gunSounds;
   this.lastGunSound=(this.lastGunSound+1+Math.floor(Math.random()*(sounds.length-1)))%sounds.length;
   const shot=this.ctx.createBufferSource();
@@ -125,6 +169,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   if(channel==='master'){this.masterLevel=level;if(this.ctx)this.master.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='wind'){this.windLevel=level;if(this.ctx)this.wind.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='gun'){this.gunLevel=level;if(this.ctx)this.gun.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
+  if(channel==='missile'){this.missileLevel=level;if(this.ctx)this.missile.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
   if(channel==='engine'){this.engineLevel=level;if(this.ctx)this.engine.gain.setTargetAtTime(level,this.ctx.currentTime,.03);}
  }
  update({speed=this.speed,bank=this.bank,turnRate=this.turnRate,paused=this.paused,hidden=this.hidden}={}){this.bank=Number.isFinite(bank)?bank:0;this.turnRate=Number.isFinite(turnRate)?turnRate:0;this.speed=Number.isFinite(speed)?speed:140;this.paused=!!paused;this.hidden=!!hidden;this.updateTone();this.syncGate();}
