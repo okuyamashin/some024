@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Main Control System</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%;background:#05090c;color:#bfe6ef;font-family:ui-monospace,Menlo,Consolas,monospace}
+main{max-width:640px;margin:0 auto;display:flex;flex-direction:column;padding:24px 18px 40px;gap:14px}
+h1{font-size:15px;letter-spacing:.25em;opacity:.7;margin:0}
+#status{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;letter-spacing:.12em;opacity:.8}
+#status b{color:#e8fbff;font-weight:normal}
+#screen{border:1px solid #1f4a55;border-radius:10px;padding:20px;background:#08141a;min-height:240px;max-height:56vh;overflow-y:auto}
+.line{margin:0 0 10px;line-height:1.55}
+.say{color:#e8fbff;font-size:17px}
+.sys{opacity:.6;font-size:13px}
+.ok{color:#7ff0a0}.bad{color:#ff9a86}.warn{color:#ffb45a}
+.heard{color:#ffd77a}
+#enemy{display:none;border:1px solid #1f4a55;border-radius:10px;padding:12px;background:#040b0e}
+#enemy.show{display:block}
+#enemy.ambush{border-color:#8a3a2a;background:#120806}
+#enemy .feeds{display:flex;gap:10px}
+#enemy canvas{flex:1;min-width:0;aspect-ratio:1;width:100%;border:1px solid #1f4a55;border-radius:6px;background:#000}
+#enemy .spec{font-size:14px;line-height:1.6;margin-top:10px;min-height:46px}
+#enemy .name{font-size:17px;color:#ffb45a;letter-spacing:.06em}
+button{font:inherit;font-size:17px;letter-spacing:.08em;color:#e8fbff;background:#0f2e38;border:1px solid #3a8aa0;border-radius:8px;padding:14px 22px;cursor:pointer}
+button.alt{background:#3a1410;border-color:#b0503f}
+button:disabled{opacity:.35;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.meter{flex:1;min-width:120px;height:10px;background:#02070a;border:1px solid #1f4a55;border-radius:5px;overflow:hidden}
+.meter div{height:100%;width:0;background:#3fd0e8;transition:width .05s}
+#light{width:14px;height:14px;border-radius:50%;background:#18333b;flex:none}
+#light.listen{background:#ff5a4a;box-shadow:0 0 10px #ff5a4a}
+#light.speak{background:#3fd0e8;box-shadow:0 0 10px #3fd0e8}
+#light.ready{background:#7ff0a0;box-shadow:0 0 10px #7ff0a0}
+#manualText{flex:1;font:inherit;font-size:16px;background:#02070a;color:#e8fbff;border:1px solid #3a8aa0;border-radius:8px;padding:12px}
+#report{display:none;border-radius:10px;padding:20px}
+#report.win{display:block;border:1px solid #2f6e3e;background:#08160d}
+#report.lose{display:block;border:1px solid #6e2f2f;background:#160808}
+#report ul{margin:6px 0 0;padding-left:20px;line-height:1.7}
+</style>
+</head><body>
+<main>
+ <h1>MAIN CONTROL SYSTEM</h1>
+ <div id="status"><span>CAPTAIN <b id="stCaptain">—</b></span><span>ROBOT <b id="stRobot">STANDBY</b></span><span>SECTOR <b id="stSector">—</b></span></div>
+ <div id="screen" aria-live="polite"><p class="line sys">Press “Start system check”.</p></div>
+ <div id="enemy">
+  <div class="feeds"><canvas id="feedImage" width="480" height="480" aria-label="Received image"></canvas><canvas id="feedWire" width="480" height="480" aria-label="3D scan"></canvas></div>
+  <div class="spec"><div class="name" id="enemyName"></div><div id="enemySpec"></div></div>
+ </div>
+ <div class="row">
+  <div id="light"></div>
+  <div class="meter" aria-hidden="true"><div id="level"></div></div>
+ </div>
+ <div class="row"><button id="start">Start system check</button></div>
+ <form id="manualForm" class="row" hidden>
+  <input id="manualText" type="text" autocomplete="off">
+  <button id="manualSend" type="submit">Send</button>
+  <button id="manualOk" type="button" hidden>OK</button>
+  <button id="manualRetreat" type="button" class="alt" hidden>Retreat</button>
+ </form>
+ <section id="report"></section>
+</main>
+<script src="mission-game.js"></script>
+<script src="enemy-scan.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const MAX_TRIES=3;
+const PLANET='Kepler four four two b';
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let ctx=null,stream=null,raf=0,codeName=null;
+
+function print(text,cls='sys'){const p=document.createElement('p');p.className='line '+cls;p.textContent=text;$('screen').append(p);$('screen').scrollTop=$('screen').scrollHeight;}
+function light(state){$('light').className=state||'';}
+function status(robot,sector){if(robot)$('stRobot').textContent=robot;if(sector!==undefined)$('stSector').textContent=sector;}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+// ---- マイク：許可を取り、音量メーターを動かす ----
+async function openMic(){
+ if(!navigator.mediaDevices?.getUserMedia)throw new Error('This browser cannot use the microphone here (open via localhost or https).');
+ stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ const an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(stream).connect(an);
+ const buf=new Float32Array(an.fftSize);
+ const loop=()=>{an.getFloatTimeDomainData(buf);let s=0;for(const v of buf)s+=v*v;$('level').style.width=Math.min(100,Math.sqrt(s/buf.length)*400)+'%';raf=requestAnimationFrame(loop);};
+ loop();
+}
+function closeMic(){cancelAnimationFrame(raf);$('level').style.width='0';if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;}
+
+// ---- 効果音 ----
+function tone(freqs,step=.18,len=.5,type='sine',vol=.2){
+ const now=ctx.currentTime;
+ freqs.forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.value=f;const t=now+i*step;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+len+.05);});
+ return wait((freqs.length-1)*step*1000+len*1000);
+}
+const chime=()=>tone([659.25,987.77]);
+const alarm=()=>tone([880,660,880,660,880,660],.22,.2,'square',.08);
+const scanSound=()=>tone([1200,1500,1800,2100],.12,.1,'triangle',.08);
+function rumble(sec=2.2){   // 投下の降下音
+ const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;o.type='sawtooth';
+ o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(40,t+sec);
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.08,t+.3);g.gain.exponentialRampToValueAtTime(.001,t+sec);
+ o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+sec+.05);return wait(sec*1000);
+}
+function staticNoise(sec=2.5){   // 通信が切れたときの砂嵐
+ const n=ctx.sampleRate*sec,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
+ const s=ctx.createBufferSource(),g=ctx.createGain();g.gain.value=.15;s.buffer=b;s.connect(g).connect(ctx.destination);s.start();return wait(sec*1000);
+}
+
+// ---- 読み上げ：Samantha（なければ普通の英語の声） ----
+const FUN_VOICES=/^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Kathy)/;
+function voicesReady(){
+ if(speechSynthesis.getVoices().length)return Promise.resolve();
+ return new Promise(r=>{const d=()=>{speechSynthesis.removeEventListener('voiceschanged',d);r();};speechSynthesis.addEventListener('voiceschanged',d);setTimeout(d,1500);});
+}
+function pickVoice(){
+ const en=speechSynthesis.getVoices().filter(v=>v.lang&&v.lang.startsWith('en'));
+ return ['Samantha','Daniel','Karen','Google US English','Microsoft Aria','Microsoft Jenny'].map(n=>en.find(x=>x.name.startsWith(n))).find(Boolean)
+  ||en.find(x=>x.lang==='en-US'&&!FUN_VOICES.test(x.name))||en[0]||null;
+}
+async function speak(text,cls='say'){
+ print('“'+text+'”',cls);
+ if(!window.speechSynthesis)return;
+ await voicesReady();
+ return new Promise(r=>{speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.95;const v=pickVoice();if(v)u.voice=v;
+  light('speak');u.onend=u.onerror=()=>{light('');r();};speechSynthesis.speak(u);});
+}
+
+// ---- 音声認識：1回聞き取り、候補の文をすべて返す ----
+function listenOnce(){
+ return new Promise(r=>{
+  const rec=new Recognition();rec.lang='en-US';rec.interimResults=false;rec.continuous=false;rec.maxAlternatives=3;
+  let alts=[],error=null;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)alts=[...e.results[i]].map(a=>a.transcript.trim()).filter(Boolean);};
+  rec.onerror=e=>{error=e.error;};
+  rec.onend=()=>{light('');r({alts,heard:alts[0]||'',error});};
+  light('listen');print('Listening…');
+  try{rec.start();}catch(e){light('');r({alts:[],heard:'',error:e.message});}
+ });
+}
+
+// ---- 聞き取った文の読み取り ----
+const OK_RE=/\b(ok|okay|o\.?k\.?|okey|oh ?kay)\b|オーケー|おーけー|ＯＫ/i;
+// retreat は「treat」「re treat」「we treat」などに聞き間違えられやすいので広めに受ける
+const RETREAT_RE=/\b(retreat|retreats|re ?treat|we treat|treat|retrieve|return|go back|pull back|withdraw)\b|リトリート/i;
+const isOk=t=>OK_RE.test(t)?true:null;
+const okOrRetreat=t=>RETREAT_RE.test(t)?'retreat':OK_RE.test(t)?'ok':null;
+const onlyRetreat=t=>RETREAT_RE.test(t)?'retreat':null;
+function yesNo(t){
+ if(/\b(no|nope|negative|wrong|incorrect|not)\b/i.test(t))return false;
+ if(/\b(yes|yeah|yep|yup|correct|right|affirmative|ok|okay|sure|that's it)\b/i.test(t))return true;
+ return null;
+}
+// 「My code name is Falcon」「It's falcon」→「Falcon」。最大3語、各語の頭を大文字に。
+function parseName(t){
+ const n=String(t).replace(/[.,!?"“”]/g,' ').trim()
+  .replace(/^(uh|um|well|okay|ok)\s+/i,'')
+  .replace(/^(my\s+)?(code\s*name|codename|name)\s+(is|will be)\s+/i,'')
+  .replace(/^(call me|it's|it is|this is|i am|i'm)\s+/i,'')
+  .replace(/^(captain)\s+/i,'').trim();
+ const words=n.split(/\s+/).filter(Boolean).slice(0,3);
+ if(!words.length||/^(yes|no|ok|okay)$/i.test(words.join(' ')))return null;
+ return words.map(w=>w[0].toUpperCase()+w.slice(1).toLowerCase()).join(' ');
+}
+
+// ---- 手入力の予備（音声認識が使えない・聞き取れないとき） ----
+// kind: name / yesno は文字入力、ok / choice / retreat はボタン。
+function manual(kind){
+ return new Promise(r=>{
+  const f=$('manualForm'),inp=$('manualText');
+  const typed=kind==='name'||kind==='yesno';
+  f.hidden=false;inp.hidden=!typed;$('manualSend').hidden=!typed;
+  $('manualOk').hidden=!(kind==='ok'||kind==='choice');$('manualRetreat').hidden=!(kind==='choice'||kind==='retreat');
+  inp.value='';inp.placeholder=kind==='name'?'Type your code name':'yes / no';if(typed)inp.focus();
+  const finish=v=>{f.hidden=true;f.onsubmit=e=>e.preventDefault();$('manualOk').onclick=$('manualRetreat').onclick=null;print('Input: “'+v+'”','heard');r(v);};
+  f.onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(v)finish(v);};
+  $('manualOk').onclick=()=>finish('ok');$('manualRetreat').onclick=()=>finish('retreat');
+ });
+}
+
+// 質問を読み上げ、parse が値を返すまで最大3回聞く。だめなら手入力（ボタン）。
+let voiceBroken=false;
+async function ask(prompt,retry,parse,kind,cls){
+ await speak(prompt,cls);
+ for(let i=0;i<MAX_TRIES&&Recognition&&!voiceBroken;i++){
+  const r=await listenOnce();
+  if(r.heard)print('Heard: “'+r.heard+'”','heard');
+  for(const a of r.alts){const v=parse(a);if(v!==null)return v;}
+  if(r.error==='not-allowed'||r.error==='service-not-allowed'){print('✖ Voice recognition was blocked. Use the buttons instead.','bad');voiceBroken=true;break;}
+  if(r.error==='network'){print('✖ Voice recognition needs an internet connection. Use the buttons instead.','bad');voiceBroken=true;break;}
+  if(i<MAX_TRIES-1)await speak(retry);
+ }
+ if(!Recognition&&!voiceBroken){print('Voice recognition is not available in this browser. Use the buttons instead.','bad');voiceBroken=true;}
+ for(;;){const v=parse(await manual(kind));if(v!==null)return v;print('Please try again.','bad');}
+}
+
+// ---- 敵の表示（絵は assets/enemies/<id>.png があれば出す） ----
+const scan=createScanPanel({image:$('feedImage'),wire:$('feedWire')});
+// 受信を始め、画像とワイヤーフレームが届いたら名前とスペックを出す
+async function showEnemy(ev){
+ $('enemyName').textContent='IDENTIFYING…';$('enemySpec').textContent='';
+ $('enemy').className='show'+(ev.type==='ambush'?' ambush':'');
+ $('enemy').scrollIntoView({behavior:'smooth',block:'nearest'});
+ await scan.show(ev.enemy.id,ev.type);
+ $('enemyName').textContent=(ev.count>1?ev.count+' × ':'')+ev.enemy.name.toUpperCase();
+ const e=ev.enemy;$('enemySpec').textContent='Size: '+e.size+' / '+e.armor+' / '+e.weapon.replace(/^an? /,'')+' / speed: '+e.speed;
+}
+function hideEnemy(){scan.stop();$('enemy').className='';}
+function scanLoop(promise){   // 受信中は走査音を鳴らし続ける
+ let on=true;promise.then(()=>on=false);
+ return (async()=>{while(on){await scanSound();}})();
+}
+
+// ---- 1. システムチェックとコードネーム ----
+async function boot(){
+ print('Checking microphone…');
+ try{await openMic();print('✔ Microphone online.','ok');}
+ catch(e){print('✖ Microphone: '+(e.name==='NotAllowedError'?'permission denied. Allow the microphone in the address bar and try again.':e.message),'bad');return false;}
+ print('Checking speakers…');await chime();print('✔ Speakers online.','ok');
+ await ask('Hello, captain. This is the main control system. The microphone and the speakers are ready. Please say OK when you hear this announcement.',
+  'I did not hear you, captain. Please say OK.',isOk,'ok');
+ print('✔ OK received.','ok');
+ let prompt='Thank you. Please say your code name.';
+ for(;;){
+  const name=await ask(prompt,'I did not catch that. Please say your code name.',parseName,'name');
+  print('Code name: '+name,'ok');
+  if(await ask('Your code name is '+name+'. Is that correct? Please say yes or no.','Please say yes or no.',yesNo,'yesno')){codeName=name;break;}
+  prompt='Sorry. Please say your code name again.';
+ }
+ try{localStorage.setItem('codeName',codeName);}catch{}
+ $('stCaptain').textContent=codeName.toUpperCase();
+ await speak('Welcome aboard, Captain '+codeName+'. All systems are ready.');
+ return true;
+}
+
+// ---- 2. ミッション ----
+async function mission(){
+ const C='Captain '+codeName;
+ await chime();
+ await ask(C+', a new mission has arrived from headquarters. Target: planet '+PLANET+'. Drop the scout robot, find the enemy, and scan their specs. Do not fight. When you have enough data, bring the robot home. Say OK to accept the mission.',
+  'Say OK to accept the mission.',isOk,'ok');
+ print('✔ Mission accepted.','ok');
+ status('PREPARING');
+ await speak('Preparing the scout robot.');
+ for(const part of ['Power','Legs','Sensors','Camera','Communications']){await tone([1046.5],0,.12,'sine',.12);await speak(part+', green.','sys');}
+ status('ALL GREEN');
+ await ask('All green. '+C+', the robot is ready. Confirm the drop. Say OK.','Say OK to drop the robot.',isOk,'ok');
+ status('DROPPING');print('▼ Dropping the robot…','warn');
+ await rumble();
+ await speak('Touchdown. The robot is on the surface.');
+ status('ON SURFACE');
+
+ const m=createMission();
+ for(;;){
+  const ev=m.advance();
+  if(ev.type==='end'){await speak('That was the last sector. The survey is complete. Bringing the robot home.');return finish(m,true);}
+  status('ON SURFACE',ev.sector+' / '+m.sectors);
+  print('— Sector '+ev.sector+' —','warn');
+  if(ev.type==='clear'){
+   hideEnemy();
+   const c=await ask('Sector '+ev.sector+'. No enemy here. Say OK to move on, or retreat to come home.','Say OK or retreat.',okOrRetreat,'choice');
+   if(c==='retreat'){m.retreat();await speak('Retreating. The robot is heading back to the ship.');return finish(m,true);}
+   continue;
+  }
+  if(ev.type==='spotted'){
+   await speak('Sector '+ev.sector+'. Enemy detected. They have not seen us. Scanning.');
+   {const p=showEnemy(ev);await Promise.all([p,scanLoop(p)]);}
+   await speak('Scan complete. '+ev.text);
+   const c=await ask((m.isLast?'This is the last sector. ':'')+'Say OK to move on, or retreat to come home.','Say OK or retreat.',okOrRetreat,'choice');
+   if(c==='retreat'){m.retreat();hideEnemy();await speak('Retreating quietly. The robot is heading back to the ship.');return finish(m,true);}
+   hideEnemy();continue;
+  }
+  // 先に見つかった：応戦しながらスペックだけ取り、撤退するしかない
+  status('UNDER FIRE');
+  await alarm();
+  await speak('Warning! We have been spotted! The robot is under fire. Scanning.','bad');
+  {const p=showEnemy(ev);await Promise.all([p,scanLoop(p)]);}
+  await speak(ev.text);
+  await ask(C+', we must retreat. Say retreat.',C+', say retreat!',onlyRetreat,'retreat','bad');
+  await speak('Retreating!','warn');
+  await wait(600);
+  const r=m.retreat();
+  hideEnemy();
+  if(r.ok){await speak('We made it. The robot escaped and is heading back to the ship.');return finish(m,true);}
+  await speak('The robot is hit! Systems failing. Signal is breaking up…','bad');
+  status('SIGNAL LOST');
+  await staticNoise();
+  print('■ SIGNAL LOST','bad');
+  return finish(m,false);
+ }
+}
+
+async function finish(m,ok){
+ const list=m.scanned;
+ const rep=$('report');rep.textContent='';rep.className=ok?'win':'lose';
+ const h=document.createElement('p');h.className='line '+(ok?'ok':'bad');h.textContent=ok?'● MISSION COMPLETE':'■ MISSION FAILED — ROBOT LOST';rep.append(h);
+ const p=document.createElement('p');p.className='line';p.textContent='Enemies scanned: '+list.length;rep.append(p);
+ const ul=document.createElement('ul');for(const s of list){const li=document.createElement('li');li.textContent='Sector '+s.sector+': '+s.count+' × '+s.enemy.name;ul.append(li);}rep.append(ul);
+ if(ok){status('ON BOARD');light('ready');
+  await speak('The robot is back on board. Mission complete. We scanned '+(list.length===1?'one enemy group':list.length+' enemy groups')+'. Good work, Captain '+codeName+'.');}
+ else await speak('We lost the robot, Captain '+codeName+'. But the data we sent home was saved. Mission over.');
+ rep.scrollIntoView({behavior:'smooth'});
+}
+
+async function run(){
+ $('start').disabled=true;$('screen').textContent='';$('report').className='';hideEnemy();voiceBroken=false;
+ status('STANDBY','—');
+ ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+ if(!codeName){if(!await boot()){$('start').disabled=false;return;}}
+ else{print('Checking microphone…');try{await openMic();print('✔ Microphone online.','ok');}catch(e){print('✖ Microphone: '+e.message,'bad');$('start').disabled=false;return;}}
+ await mission();
+ closeMic();
+ $('start').disabled=false;$('start').textContent='New mission';
+}
+
+$('start').onclick=run;
+$('manualForm').onsubmit=e=>e.preventDefault();   // 待っていないときの送信でページが読み直されないように
+if(window.speechSynthesis)speechSynthesis.getVoices();
+</script>
+</body></html>
