@@ -71,6 +71,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="engineVolume" data-en="Engine">自機エンジン</label><input id="engineVolume" type="range" min="0" max="100" value="70"><output id="engineVolumeV" for="engineVolume">70%</output></div>
   <div class="row"><label for="windVolume" data-en="Wind">風切り音</label><input id="windVolume" type="range" min="0" max="100" value="55"><output id="windVolumeV" for="windVolume">55%</output></div>
   <div class="row"><label for="gunVolume" data-en="Machine gun">機銃音</label><input id="gunVolume" type="range" min="0" max="100" value="65"><output id="gunVolumeV" for="gunVolume">65%</output></div>
+  <div class="row"><label for="groundGunVolume" data-en="Ground cannon">地上機関砲音</label><input id="groundGunVolume" type="range" min="0" max="100" value="70"><output id="groundGunVolumeV" for="groundGunVolume">70%</output></div>
   <div class="row"><label for="hitVolume" data-en="Aircraft hit">命中音</label><input id="hitVolume" type="range" min="0" max="100" value="65"><output id="hitVolumeV" for="hitVolume">65%</output></div>
   <div class="row"><label for="missileVolume" data-en="Missile launch">ミサイル発射音</label><input id="missileVolume" type="range" min="0" max="100" value="70"><output id="missileVolumeV" for="missileVolume">70%</output></div>
   <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
@@ -153,7 +154,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=12"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=13"></script>
+<script src="kurobe-audio.js?v=14"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1121,6 +1122,8 @@ function updateAA(dt){
    const sp=.018;const v=dir.clone().add(new V3(rand(-sp,sp),rand(-sp,sp),rand(-sp,sp))).normalize().multiplyScalar(spd);
    aaRounds.push(trackProjectile('aa',{x:muz.x,y:muz.y,z:muz.z,vx:v.x,vy:v.y,vz:v.z,age:0,fuse:2.6,heavy:0}));
    add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.05,size:4,pal:'fire'});
+   const relative=muz.clone().applyMatrix4(camera.matrixWorldInverse);
+   engineAudio.playGroundGun(relative.length(),relative.x);
    a.burst++;if(a.burst>=(a.n||(a.n=6+(Math.random()*5|0)))){a.burst=0;a.n=0;a.cd=rand(1,2)}else a.cd=.08;
   }
  }
@@ -1526,7 +1529,7 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const channel of ['master','engine','wind','gun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+for(const channel of ['master','engine','wind','gun','groundGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
  const id=channel+'Volume';
  $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';refreshFlybyPreview();});
 }
