@@ -1,0 +1,52 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const source=fs.readFileSync(path.join(__dirname,'../flight-link.js'),'utf8');
+function pose(seq=0,paused=false,x=0){return {t:'pose',v:1,seq,paused,pos:[x,100,200],q:[0,0,0,1],T:[0,0,-1],Ts:[0,0,-1],R:[1,0,0],U:[0,1,0],bank:0,s:x,speed:140,vx:0,vy:0};}
+function setup(){
+ let clock=0,number=0;const queue=[],timers=new Map(),peers=new Map();
+ class Events{constructor(){this.handlers={};}on(event,fn){(this.handlers[event]??=[]).push(fn);return this;}emit(event,value){for(const fn of this.handlers[event]||[])fn(value);}}
+ class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(!this.open)throw Error('closed');const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
+ class Peer extends Events{
+  constructor(id){super();this.id=typeof id==='string'?id:'guest-'+(++number);this.destroyed=false;this.disconnected=false;peers.set(this.id,this);queue.push(()=>this.emit('open',this.id));}
+  connect(id){const a=new Conn(),b=new Conn();a.other=b;b.other=a;queue.push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
+  reconnect(){this.disconnected=false;queue.push(()=>this.emit('open',this.id));}
+  destroy(){this.destroyed=true;peers.delete(this.id);}
+ }
+ function addTimer(fn,ms,repeat){const id=++number;timers.set(id,{fn,ms,next:clock+ms,repeat});return id;}
+ const location={href:'https://example.test/kurobe3d.html',search:'',hash:''};
+ const window={Peer};vm.runInNewContext(source,{window,location,URL,URLSearchParams,crypto:{getRandomValues:a=>{for(let i=0;i<a.length;i++)a[i]=i+1;return a;}},performance:{now:()=>clock},setInterval:(fn,ms)=>addTimer(fn,ms,true),clearInterval:id=>timers.delete(id),setTimeout:(fn,ms)=>addTimer(fn,ms,false),clearTimeout:id=>timers.delete(id),document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}});
+ function flush(){let n=0;while(queue.length){queue.shift()();if(++n>1000)throw Error('event loop runaway');}}
+ function tick(ms){const end=clock+ms;while(true){const entries=[...timers].filter(([,v])=>v.next<=end).sort((a,b)=>a[1].next-b[1].next);if(!entries.length)break;const [id,timer]=entries[0];clock=timer.next;if(timer.repeat)timer.next+=timer.ms;else timers.delete(id);timer.fn();flush();}clock=end;flush();}
+ return {api:window.FlightLink,flush,tick,location,now:()=>clock};
+}
+test('validates protocol, sequence, finite positions, and QR room IDs',()=>{
+ const {api}=setup();assert(api.validPose(pose()));assert(!api.validPose({...pose(),pos:[NaN,0,0]}));assert(!api.validPose({...pose(),v:2}));
+ assert.equal(api.roomFromHash('#flight=some024-flight-abc'),'some024-flight-abc');assert.equal(api.roomFromHash('#flight=bad%3Fid'),null);
+});
+test('interpolates translation and orientation; rejects old packets; freezes immediately on pause and stale data',()=>{
+ const {api}=setup(),buffer=api.createBuffer();buffer.push(pose(0,false,0),0);buffer.push({...pose(1,false,10),q:[0,1,0,0]},100);
+ const middle=buffer.sample(130);assert.equal(middle.pos[0],5);assert(Math.abs(Math.hypot(...middle.q)-1)<1e-8);assert(Math.abs(middle.q[1]-Math.SQRT1_2)<1e-8);
+ assert.equal(buffer.push(pose(0,false,999),140),false);
+ buffer.push(pose(2,true,20),150);assert.equal(buffer.sample(150).pos[0],20);assert.equal(buffer.sample(150).paused,true);
+ buffer.push(pose(3,false,21),200);assert.equal(buffer.sample(200).pos[0],21);assert.equal(buffer.sample(5000).pos[0],21);assert.equal(buffer.fresh(5000),false);
+});
+test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
+ const s=setup();let current=pose(0,false,10),url;const states=[];
+ const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
+ assert(url.includes('kurobe-sensor.html#flight=some024-flight-'));
+ const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
+ assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
+ current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
+ current=pose(0,true,40);host.send(s.now(),true);s.flush();assert.equal(client.sample(s.now()).pos[0],40);assert.equal(client.sample(s.now()).paused,true);assert(states.includes('paused'));
+ s.tick(1000);assert.equal(client.sample(s.now()).pos[0],40);
+ current=pose(0,false,50);host.send(s.now(),true);s.flush();assert.equal(client.sample(s.now()).pos[0],50);assert.equal(client.sample(s.now()).paused,false);
+ host.destroy();s.tick(2000);assert.equal(client.sample(s.now()).pos[0],50);assert.equal(client.fresh(s.now()),false);client.destroy();
+});
+test('remote page never runs independent steering and cannot locally override host pause',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
+ assert(html.includes('if(!remoteMode)steer(dt)'));assert(html.includes('if(!remoteMode)steer(0)'));
+ assert(html.includes('if(remoteMode){if(updateRemote(now))update(dt);}'));
+ assert(html.includes('function setPause(v){if(remoteMode)return;'));
+ assert(html.includes('player.obj.quaternion.fromArray(pose.q)'));
+});
