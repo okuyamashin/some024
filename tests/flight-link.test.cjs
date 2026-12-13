@@ -8,10 +8,10 @@ function setup(){
  class Events{constructor(){this.handlers={};}on(event,fn){(this.handlers[event]??=[]).push(fn);return this;}emit(event,value){for(const fn of this.handlers[event]||[])fn(value);}}
  class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(JSON.stringify(data).length>8192)throw Error('message size limit');if(!this.open)throw Error('closed');const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
  class Peer extends Events{
-  constructor(id){super();this.id=typeof id==='string'?id:'guest-'+(++number);this.destroyed=false;this.disconnected=false;peers.set(this.id,this);queue.push(()=>this.emit('open',this.id));}
-  connect(id){const a=new Conn(),b=new Conn();a.other=b;b.other=a;queue.push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
+  constructor(id){super();this.id=typeof id==='string'?id:'guest-'+(++number);this.destroyed=false;this.disconnected=false;this.links=[];peers.set(this.id,this);queue.push(()=>this.emit('open',this.id));}
+  connect(id){const a=new Conn(),b=new Conn();a.other=b;b.other=a;queue.push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}this.links.push(a);host.links.push(b);host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
   reconnect(){this.disconnected=false;queue.push(()=>this.emit('open',this.id));}
-  destroy(){this.destroyed=true;peers.delete(this.id);}
+  destroy(){this.destroyed=true;for(const c of this.links)c.close();peers.delete(this.id);}
  }
  function addTimer(fn,ms,repeat){const id=++number;timers.set(id,{fn,ms,next:clock+ms,repeat});return id;}
  const location={href:'https://example.test/kurobe3d.html',search:'',hash:''};
@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync4c#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync5#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -107,4 +107,33 @@ test('chunk assembler ignores incomplete, invalid and old groups without emittin
  const {api}=setup(),assembler=api.createAssembler(),packet={...pose(10),simTime:1,projectiles:Array.from({length:80},(_,i)=>shot(i+1))},chunks=api.encodePacket(packet);
  assert.equal(assembler.push({...chunks[0],total:9999},0),null);assert.equal(assembler.push(chunks[0],0),null);
  let result;for(const chunk of chunks.slice(1).reverse())result=assembler.push(chunk,10)||result;assert.equal(result.projectiles.length,80);assert.equal(assembler.push(chunks[0],20),null);
+});
+function view(q=[0,0,0,1],fov=60,aspect=1){return {q,fov,aspect};}
+test('multiple viewers receive the scene and report independent sights with TTL and disconnect cleanup',()=>{
+ const s=setup();let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const room=new URL(url).hash.slice(8);
+ const a=s.api.createClient(room),b=s.api.createClient(room);s.flush();assert.equal(host.clientCount,2);assert.notEqual(a.gunId,b.gunId);
+ assert(a.sendView(view(),s.now()));assert(b.sendView(view([0,1,0,0]),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,2);
+ assert.equal(host.getViews(s.now())[1].q[1],1);assert.equal(b.sample(s.now()).pos[0],0);
+ s.tick(500);a.sendView(view(),s.now());s.flush();s.tick(700);
+ assert.equal(host.clientCount,2);assert.equal(host.getViews(s.now()).length,1);assert.equal(host.getViews(s.now())[0].id,a.gunId);
+ a.destroy();s.flush();assert.equal(host.clientCount,1);assert.equal(host.getViews(s.now()).length,0);
+ assert(b.sendView(view(),s.now()));s.flush();assert.equal(host.getViews(s.now()).length,1);
+ b.destroy();s.flush();assert.equal(host.clientCount,0);host.destroy();
+});
+test('view input rejects invalid quaternions and throttles redundant updates',()=>{
+ const s=setup();assert(!s.api.validView(view([0,0,0,0])));assert(!s.api.validView(view(undefined,NaN)));assert(!s.api.validView(view(undefined,60,0)));
+ let url;const host=s.api.createHost({getPose:()=>pose(),onUrl:u=>url=u});s.flush();const c=s.api.createClient(new URL(url).hash.slice(8));s.flush();
+ assert(c.sendView(view(),0));assert.equal(c.sendView(view(),0),false);s.flush();s.tick(50);assert(c.sendView(view(),50));c.destroy();host.destroy();
+});
+test('aim selection honors portrait/landscape FOV, roll, rear view, dead targets and terrain occlusion',()=>{
+ const {api}=setup(),origin=[0,0,0],target=(id,pos,hp=3)=>({id,pos,hp});
+ const center=target(1,[0,0,-100]),side=target(2,[80,0,-100]),rear=target(3,[0,0,100]);
+ assert.equal(api.selectViewTarget(view(),origin,[center,rear]).id,1);
+ assert.equal(api.selectViewTarget(view(undefined,60,.5),origin,[side]),null);
+ assert.equal(api.selectViewTarget(view(undefined,60,2),origin,[side]).id,2);
+ assert.equal(api.selectViewTarget(view([0,1,0,0]),origin,[center,rear]).id,3);
+ const high=target(4,[0,80,-100]);assert.equal(api.selectViewTarget(view(undefined,60,2),origin,[high]),null);
+ assert.equal(api.selectViewTarget(view([0,0,Math.SQRT1_2,Math.SQRT1_2],60,2),origin,[high]).id,4);
+ assert.equal(api.selectViewTarget(view(),origin,[center],()=>false),null);
+ assert.equal(api.selectViewTarget(view(),origin,[target(5,[0,0,-100],0)]),null);
 });

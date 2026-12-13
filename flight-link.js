@@ -74,44 +74,72 @@
   }
   return {push,clear};
  }
+ function validView(v){return v&&validVector(v.q,4)&&Math.hypot(...v.q)>.5&&Math.hypot(...v.q)<1.5&&finite(v.fov)&&v.fov>=5&&v.fov<=170&&finite(v.aspect)&&v.aspect>=.1&&v.aspect<=10;}
+ function viewBasis(view){
+  const n=Math.hypot(...view.q),[x,y,z,w]=view.q.map(v=>v/n);
+  return {right:[1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w)],up:[2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w)],forward:[-2*(x*z+y*w),-2*(y*z-x*w),-(1-2*(x*x+y*y))]};
+ }
+ function selectViewTarget(view,origin,targets,visible=()=>true){
+  if(!validView(view))return null;
+  const basis=viewBasis(view),tanY=Math.tan(view.fov*Math.PI/360),tanX=tanY*view.aspect;
+  let target=null,best=Infinity;
+  for(const candidate of targets){
+   if(candidate.hp<=0)continue;
+   const d=candidate.pos.map((v,i)=>v-origin[i]),distance=Math.hypot(...d);
+   const z=d.reduce((s,v,i)=>s+v*basis.forward[i],0);if(z<=5||distance>800)continue;
+   const x=d.reduce((s,v,i)=>s+v*basis.right[i],0),y=d.reduce((s,v,i)=>s+v*basis.up[i],0);
+   if(Math.abs(x)>z*tanX||Math.abs(y)>z*tanY||!visible(candidate))continue;
+   const score=Math.hypot(x/(z*tanX),y/(z*tanY))+distance/1600;
+   if(score<best){best=score;target=candidate;}
+  }
+  return target;
+ }
  function createHost({getPose,onStatus=()=>{},onUrl=()=>{}}){
-  let peer=null,conn=null,seq=0,lastSent=-Infinity,lastSeen=0,retry=null,stopped=false;
-  const id=PREFIX+randomId();
-  function drop(c){if(conn!==c)return;conn=null;try{c.close();}catch{}onStatus('waiting');}
+  let peer=null,seq=0,lastSent=-Infinity,retry=null,stopped=false,nextClientId=1;
+  const clients=new Map(),id=PREFIX+randomId();
+  const notify=()=>onStatus(clients.size?'linked':'waiting');
+  function drop(c){if(!clients.delete(c))return;try{c.close();}catch{}notify();}
+  function getViews(now=performance.now()){
+   return [...clients.values()].filter(c=>c.conn.open&&c.view&&now-c.viewAt<=1000).map(c=>({...c.view,id:c.id}));
+  }
   function send(now=performance.now(),force=false){
-   if(!conn?.open||(!force&&now-lastSent<50)||conn.bufferSize>4)return;
+   const ready=[...clients.values()].filter(c=>c.conn.open&&!(c.conn.bufferSize>4));
+   if(!ready.length||(!force&&now-lastSent<50))return;
    const pose=getPose();if(!pose)return;
-   const packet={...pose,t:'pose',v:VERSION,seq:seq++};
+   const packet={...pose,t:'pose',v:VERSION,seq:seq++,gunCount:getViews(now).length,clientCount:clients.size};
    if(!validPose(packet)){onStatus('invalid:'+invalidReason(packet));return;}
-   try{for(const chunk of encodePacket(packet))conn.send(chunk);lastSent=now;}catch(error){drop(conn);onStatus('send-error: '+error.message);}
+   const chunks=encodePacket(packet);lastSent=now;
+   for(const entry of ready)try{for(const chunk of chunks)entry.conn.send(chunk);}catch(error){drop(entry.conn);if(!clients.size)onStatus('send-error: '+error.message);}
   }
   function start(){
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4c');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync5');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
    peer.on('connection',c=>{
-    let accepted=false;
     c.on('data',msg=>{
      if(!msg||msg.v!==VERSION)return;
+     const now=performance.now();
      if(msg.t==='hello'){
-      if(conn&&conn!==c)drop(conn);conn=c;accepted=true;lastSeen=performance.now();onStatus('linked');send(lastSeen,true);
-     }else if(accepted&&conn===c&&msg.t==='ping'){
-      lastSeen=performance.now();try{c.send({t:'pong',v:VERSION,t0:msg.t0});}catch{drop(c);}
+      if(!clients.has(c))clients.set(c,{conn:c,id:'G'+nextClientId++,lastSeen:now,view:null,viewSeq:-1,viewAt:-Infinity});
+      const entry=clients.get(c);entry.lastSeen=now;
+      try{c.send({t:'welcome',v:VERSION,gunId:entry.id});}catch{drop(c);return;}
+      notify();send(now,true);return;
+     }
+     const entry=clients.get(c);if(!entry)return;
+     if(msg.t==='ping'){entry.lastSeen=now;try{c.send({t:'pong',v:VERSION,t0:msg.t0});}catch{drop(c);}}
+     else if(msg.t==='view'&&Number.isSafeInteger(msg.seq)&&msg.seq>entry.viewSeq&&validView(msg)){
+      entry.lastSeen=now;entry.viewAt=now;entry.viewSeq=msg.seq;entry.view={q:msg.q.slice(),fov:msg.fov,aspect:msg.aspect};
      }
     });
     c.on('close',()=>drop(c));c.on('error',()=>drop(c));
-    setTimeout(()=>{if(!accepted)try{c.close();}catch{}},10000);
+    setTimeout(()=>{if(!clients.has(c))try{c.close();}catch{}},10000);
    });
-   const reconnect=()=>{
-    if(stopped||retry)return;
-    if(!conn?.open)onStatus('connecting');
-    retry=setTimeout(()=>{retry=null;if(peer.destroyed)start();else if(peer.disconnected)peer.reconnect();},2000);
-   };
-   peer.on('disconnected',reconnect);peer.on('error',()=>{if(!conn?.open)onStatus('error');reconnect();});
+   const reconnect=()=>{if(stopped||retry)return;if(!clients.size)onStatus('connecting');retry=setTimeout(()=>{retry=null;if(peer.destroyed)start();else if(peer.disconnected)peer.reconnect();},2000);};
+   peer.on('disconnected',reconnect);peer.on('error',()=>{if(!clients.size)onStatus('error');reconnect();});
   }
-  const timer=setInterval(()=>{if(conn&&performance.now()-lastSeen>5000)drop(conn);send();},50);
-  start();return {send,destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);peer?.destroy();}};
+  const timer=setInterval(()=>{const now=performance.now();for(const entry of clients.values())if(now-entry.lastSeen>5000)drop(entry.conn);send(now);},50);
+  start();return {send,getViews,get clientCount(){return clients.size;},destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);for(const entry of clients.values())try{entry.conn.close();}catch{}clients.clear();peer?.destroy();}};
  }
  // 受信時刻基準の補間。未来へ外挿せず、ポーズ・切断時は最後の座標に固定する。
  function createBuffer(){
@@ -146,7 +174,7 @@
   return {push,sample,clear(){frames=[];lastSeq=-1;lastAt=-Infinity;},fresh:now=>now-lastAt<=1500};
  }
  function createClient(id,{onStatus=()=>{}}={}){
-  const buffer=createBuffer(),assembler=createAssembler();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,linked=false;
+  const buffer=createBuffer(),assembler=createAssembler();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,linked=false,viewSeq=0,lastViewAt=-Infinity,gunId=null;
   function schedule(){
    if(stopped||retry)return;
    linked=false;onStatus('connecting');
@@ -171,6 +199,7 @@
     const now=performance.now();
     if(p.t==='chunk'){p=assembler.push(p,now);if(!p)return;}
     if(p.t==='pong'){lastPong=now;return;}
+    if(p.t==='welcome'){gunId=p.gunId;return;}
     if(p.t==='pose'&&!validPose(p)){onStatus('invalid:'+invalidReason(p));return;}
     if(buffer.push(p,now)){lastPong=now;linked=true;onStatus(p.paused?'paused':'linked');}
    });
@@ -186,7 +215,11 @@
   const visible=()=>{if(document.visibilityState==='visible'&&!conn?.open){clearTimeout(retry);retry=null;connect();}};
   document.addEventListener('visibilitychange',visible);
   onStatus('connecting');connect();
-  return {sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
+  function sendView(view,now=performance.now()){
+   if(!conn?.open||now-lastViewAt<50||conn.bufferSize>2||!validView(view))return false;
+   try{conn.send({t:'view',v:VERSION,seq:viewSeq++,q:view.q,fov:view.fov,aspect:view.aspect});lastViewAt=now;return true;}catch{lost(conn);return false;}
+  }
+  return {sendView,get gunId(){return gunId;},sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }
- global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker,encodePacket,createAssembler};
+ global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker,encodePacket,createAssembler,validView,viewBasis,selectViewTarget};
 })(window);

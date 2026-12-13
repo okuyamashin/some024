@@ -118,13 +118,13 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <p id="credit"><span data-en="Elevation: ">標高：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (elevation tiles), processed">地理院タイル（標高タイル）を加工して作成</a><span data-en=" · Photo: "> · 写真：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (seamless photo)">地理院タイル（全国最新写真）</a></p>
 <details id="flightShare" class="g" open>
  <summary>スマホ銃座を接続</summary><p id="flightStatus" role="status">接続を準備しています…</p>
- <p id="flightTelemetry"></p>
+ <p id="flightTelemetry"></p><p id="gunStatus">射撃：従来の自動照準</p>
  <a id="flightUrl" target="_blank" rel="noopener"><span id="flightQr"></span><span id="flightUrlText">QRを準備中</span></a>
  <p>スマホでQRを読むと、同じ位置を飛ぶ銃座が開きます。ホストのポーズも同期します。</p>
 </details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=4c"></script>
+<script src="flight-link.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1100,6 +1100,35 @@ function drawLock(){
  el.hidden=false;el.style.left=((lockV.x+1)/2*innerWidth)+'px';el.style.top=((1-lockV.y)/2*innerHeight)+'px';
  el.classList.toggle('on',t.locked>0);
 }
+const gunnerTimers=new Map();let gunnerTargets=[];
+function clearGunnerSight(origin,target){
+ const distance=origin.distanceTo(target.pos),steps=Math.min(30,Math.ceil(distance/25));
+ for(let i=1;i<steps;i++){const u=i/steps,x=origin.x+(target.pos.x-origin.x)*u,y=origin.y+(target.pos.y-origin.y)*u,z=origin.z+(target.pos.z-origin.z)*u;if(heightAt(x,z)+1>y)return false;}
+ return true;
+}
+function fireAutoPair(target,shot,view=null){
+ const tracer=shot%3===0,flight=player.pos.distanceTo(target.pos)/520;
+ const origin=player.pos.clone();if(view)origin.y+=.55;
+ const aim=tmpA.copy(target.pos).addScaledVector(target.T,-target.v*flight).sub(origin).normalize();
+ const right=view?new V3().fromArray(window.FlightLink.viewBasis(view).right):player.R;
+ for(const side of[-1,1]){
+  const o=view?origin.clone().addScaledVector(right,side*.3):origin.clone().addScaledVector(player.R,side*1.3).addScaledVector(player.U,-.4);
+  bullets.push(trackProjectile('bullet',{x:o.x,y:o.y,z:o.z,vx:aim.x*520+player.T.x*opt.speed,vy:aim.y*520+player.T.y*opt.speed,vz:aim.z*520+player.T.z*opt.speed,age:0,tracer,gunId:view?.id||null}));
+  add({kind:'flash',x:o.x+aim.x,y:o.y+aim.y,z:o.z+aim.z,life:.05,size:1.6,pal:'fire'});
+ }
+}
+function updateGunnerFire(dt,views){
+ const active=new Set(views.map(v=>v.id));for(const id of gunnerTimers.keys())if(!active.has(id))gunnerTimers.delete(id);
+ gunnerTargets=[];
+ const origin=player.pos.clone();origin.y+=.55;
+ const candidates=enemies.map(enemy=>({enemy,pos:enemy.pos.toArray(),hp:enemy.hp}));
+ for(const view of views){
+  let gun=gunnerTimers.get(view.id);if(!gun){gun={cooldown:0,shots:0};gunnerTimers.set(view.id,gun);}gun.cooldown-=dt;
+  const selected=window.FlightLink.selectViewTarget(view,origin.toArray(),candidates,c=>clearGunnerSight(origin,c.enemy));
+  gunnerTargets.push(view.id+'→'+(selected?'敵#'+selected.enemy.id:'対象なし'));
+  if(selected&&gun.cooldown<=0){gun.cooldown=.075;gun.shots++;fireAutoPair(selected.enemy,gun.shots,view);}
+ }
+}
 function updateDemo(dt){
  player.fire-=dt;spawnT-=dt;bossT-=dt;
  const boss=enemies.find(e=>e.kind==='boss');
@@ -1126,16 +1155,13 @@ function updateDemo(dt){
  if(!enemies.some(e=>e.kind==='boss'))$('boss').hidden=true;
  updateBossShots(dt);
  updateAA(dt);updateMissiles(dt);
- // 狙う敵：前方で一番近いもの
- let target=null,best=1e9;
- for(const e of enemies){const [lx,,la]=local(e.pos);if(la>25&&la<620){const d=la+Math.abs(lx)*2;if(d<best){best=d;target=e}}}
- if(target&&player.fire<=0){
-  player.fire=.075;player.shot=(player.shot||0)+1;const tracer=player.shot%3===0;// 3回に1回は光る曳光弾
-  const flight=player.pos.distanceTo(target.pos)/520;
-  const aim=tmpA.copy(target.pos).addScaledVector(target.T,-target.v*flight).sub(player.pos).normalize();
-  for(const side of[-1,1]){const o=player.pos.clone().addScaledVector(player.R,side*1.3).addScaledVector(player.U,-.4);
-   bullets.push(trackProjectile('bullet',{x:o.x,y:o.y,z:o.z,vx:aim.x*520+player.T.x*opt.speed,vy:aim.y*520+player.T.y*opt.speed,vz:aim.z*520+player.T.z*opt.speed,age:0,tracer}));
-   add({kind:'flash',x:o.x+player.T.x,y:o.y+player.T.y,z:o.z+player.T.z,life:.05,size:1.6,pal:'fire'})}
+ const gunViews=flightHost.getViews(performance.now());
+ updateGunnerFire(dt,gunViews);
+ if(!gunViews.length){
+  // 有効な視線がない場合は従来の前方自動照準へ戻る。
+  let target=null,best=1e9;
+  for(const e of enemies){const [lx,,la]=local(e.pos);if(la>25&&la<620){const d=la+Math.abs(lx)*2;if(d<best){best=d;target=e}}}
+  if(target&&player.fire<=0){player.fire=.075;player.shot=(player.shot||0)+1;fireAutoPair(target,player.shot);}
  }
  for(let i=bullets.length-1;i>=0;i--){
   const b=bullets[i],px=b.x,py=b.y,pz=b.z;b.age+=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;let hit=false;
@@ -1342,6 +1368,7 @@ function drawHud(dt){
  const agl=player.pos.y-heightAt(player.pos.x,player.pos.z);
  $('hud').textContent=`${leg}　${tr('標高','Alt')} ${Math.round(player.pos.y).toLocaleString()} m · ${tr('対地','AGL')} ${Math.round(agl)} m · ${opt.speed} m/s`;
  $('missileBtn').textContent=`${tr('ミサイル（M）','Missile (M)')} ${'●'.repeat(missileAmmo)}${'○'.repeat(MISSILE_MAX-missileAmmo)}`;$('missileBtn').disabled=missileAmmo<=0;
+ const views=flightHost.getViews(performance.now());$('gunStatus').textContent=`銃座 ${flightHost.clientCount}台接続 · ${views.length?views.length+'系統の視野照準：'+gunnerTargets.join(' / '):'従来の前方自動照準'}`;
 }
 
 /* ---------- 起動：標高を読み込んでから飛び始める ---------- */
