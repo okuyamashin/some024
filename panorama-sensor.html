@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:#071421;color:#fff;font:14px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh;touch-action:none}header{position:fixed;top:0;left:0;right:0;padding:max(16px,env(safe-area-inset-top)) 18px 35px;background:linear-gradient(#071421dd,transparent);pointer-events:none}h1{font-size:17px;margin:0 0 7px}p{margin:5px 0;line-height:1.6}footer{position:fixed;bottom:0;left:0;right:0;padding:25px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#071421ee)}button{font:inherit;color:white;background:#183d56;border:1px solid #8cb5c4;border-radius:8px;padding:11px 15px;margin:4px 5px 4px 0}button:disabled{opacity:.5}#readout{font-variant-numeric:tabular-nums}.cross{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:30px;color:#fff9;pointer-events:none}small{color:#c3d5df}
 </style>
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
-<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 左右45° → 360°</p><p id="readout">方位 000°</p></header>
+<header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 左右90° → 360°</p><p id="readout">方位 000°</p></header>
 <div class="cross">＋</div>
 <footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
@@ -29,7 +29,7 @@ function orientation(e){
  lastEvent=performance.now();
  const h=heading(e.alpha,e.beta,e.gamma);
  if(h===null){lastHeading=null;status.textContent='スマホを起こしてください。平置きでは左右の向きを測れません。';return;}
- if(lastHeading!==null)yaw=wrap(yaw+wrap(h-lastHeading)*8);
+ if(lastHeading!==null)yaw=wrap(yaw+wrap(h-lastHeading)*4);
  lastHeading=h;status.textContent='センサー受信中 · スマホを左右へ向けてください。';
 }
 window.addEventListener('deviceorientation',orientation);
