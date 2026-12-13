@@ -1,6 +1,6 @@
 'use strict';
 // センサー見回しテストで確認した回転速度方式を3Dカメラへ渡す。
-window.createSensorLook=function(canvas,root){
+window.createSensorLook=function(canvas,root,{onRecenter=()=>{}}={}){
 const status=root.querySelector('#status'),diagnostic=root.querySelector('#diagnostic');
 let pitch=0,targetPitchSpeed=0,pitchSpeed=0,pitchDirection=1;
 const pitchAxis=root.querySelector('#pitchAxis');
@@ -86,7 +86,7 @@ root.querySelector('#start').onclick=async()=>{
   sensor=true;resetMotion();status.textContent='回転速度の受信を待っています…';button.textContent='センサー再接続';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 };
-root.querySelector('#reset').onclick=()=>{pitch=0;yaw=0;calibration=null;resetMotion();};
+root.querySelector('#reset').onclick=()=>{pitch=0;yaw=0;calibration=null;resetMotion();onRecenter();};
 window.addEventListener('orientationchange',()=>{calibration=null;resetMotion();});
 document.addEventListener('visibilitychange',()=>{calibration=null;resetMotion();});
 canvas.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);};

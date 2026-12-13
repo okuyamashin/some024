@@ -115,12 +115,12 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <div id="photoMsg" class="tag" hidden></div>
 <div id="mapWrap" class="g" hidden><canvas id="map"></canvas></div>
 <p id="credit"><span data-en="Elevation: ">標高：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (elevation tiles), processed">地理院タイル（標高タイル）を加工して作成</a><span data-en=" · Photo: "> · 写真：</span><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener" data-en="GSI Tiles (seamless photo)">地理院タイル（全国最新写真）</a></p>
-<details id="sensorPanel" class="g" open><summary>見回し操作 <span id="lookReadout">左右6倍 · 仰角0〜45°</span></summary><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>左右軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p><label><input id="blastVibration" type="checkbox" checked> 爆風・煙の近くで振動</label> <button id="vibrationTest" type="button">振動テスト（200ms）</button><small id="vibrationStatus" role="status"></small><br><small id="blastDistance">爆風・煙の受信待ち</small></p><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · FLIGHT v1</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></details>
+<details id="sensorPanel" class="g" open><summary>見回し操作 <span id="lookReadout">左右6倍 · 仰角0〜45°</span></summary><p id="status" role="status">スマホを縦に立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">進行方向を正面にする</button><button id="calibrate">左右軸を合わせる</button><button id="calibratePitch">上下軸を合わせる</button><label>左右軸 <select id="axis"><option value="beta">β</option><option value="gamma">γ</option><option value="alpha">α</option></select></label><label>上下軸 <select id="pitchAxis"><option value="alpha">α</option><option value="beta">β</option><option value="gamma">γ</option></select></label><p><label><input id="blastVibration" type="checkbox" checked> 爆風・煙の近くで振動</label> <button id="vibrationTest" type="button">振動テスト（200ms）</button><small id="vibrationStatus" role="status"></small><br><small id="blastDistance">爆風・煙の受信待ち</small></p><p id="diagnostic" style="font-size:12px;font-variant-numeric:tabular-nums">入力待ち · FLIGHT v1</p><p><small>縦持ちで、スマホの背面を左右へ向けて操作します。仰角0〜45°。ドラッグ・← → キーでも確認できます。</small></p></details>
 <div id="load" data-en="Preparing…">準備しています…</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script src="flight-link.js?v=8"></script>
+<script src="flight-link.js?v=9"></script>
 <script src="blast-haptics.js?v=3"></script>
-<script src="sensor-look.js?v=3"></script>
+<script src="sensor-look.js?v=4"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1292,7 +1292,7 @@ function build(){
  $('smokeTag').hidden=!(hazeLevel>.18);
 }
 // 視線は世界座標で保持する。上方向だけを機体のバンクへ追従させる。
-const sensorLook=window.createSensorLook(canvas,$('sensorPanel'));
+const sensorLook=window.createSensorLook(canvas,$('sensorPanel'),{onRecenter:()=>{initialHeading=null;}});
 const lookDirection=new V3();let initialHeading=null;
 function updateCamera(){
  if(initialHeading===null)initialHeading=Math.atan2(player.T.x,-player.T.z);

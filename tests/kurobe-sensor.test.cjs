@@ -27,6 +27,8 @@ test('view direction stays independent while zenith follows aircraft bank',()=>{
  state.sensorLook.yaw=Math.PI;vm.runInContext('updateCamera()',state);
  assert(Math.abs(camera.up.x+.5)<1e-8); // 後ろを見ても機体と同じ天頂
  state.player.bank=-Math.PI/6;vm.runInContext('updateCamera()',state);assert(Math.abs(camera.up.x-.5)<1e-8);
+ vm.runInContext('initialHeading=null;sensorLook.yaw=0;sensorLook.pitch=0;updateCamera()',state);
+ assert(Math.abs(camera.target.x-camera.position.x-1)<1e-8);assert(Math.abs(camera.target.z-camera.position.z)<1e-8);
 
 });
 test('sensor controller drives 6x yaw and clamped pitch with independent axes',async()=>{
@@ -74,4 +76,11 @@ test('host assigns stable projectile IDs, launch metadata and bounded event hist
 test('host proximity zones include visible explosion smoke, excluding exhaust, delayed or faded smoke',()=>{
  const state={parts:[{kind:'smoke',blastSmoke:true,x:100,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6},{kind:'smoke',x:0,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6},{kind:'smoke',blastSmoke:true,x:0,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6,delay:.1},{kind:'smoke',blastSmoke:true,x:0,y:0,z:0,age:5,life:5,r0:3,r1:15,peak:.6}],player:{pos:{x:0,y:0,z:0}},easeOutCubic:t=>1-(1-t)**3};
  vm.createContext(state);vm.runInContext(original.slice(original.indexOf('function snapshotSmokeZones('),original.indexOf('function projectileSnapshot(')),state);const zones=vm.runInContext('snapshotSmokeZones()',state);assert.equal(zones.length,1);assert.equal(zones[0].pos[0],100);assert(zones[0].radius>3);
+});
+
+test('recenter clears sensor rotation and invokes the game heading reset callback',()=>{
+ const elements={},root={querySelector:id=>elements[id]||(elements[id]={value:id==='#pitchAxis'?'alpha':'beta'})};let resets=0;
+ const window={addEventListener(){}};const context=vm.createContext({window,document:{addEventListener(){}},performance:{now:()=>0}});vm.runInContext(read('sensor-look.js'),context);
+ const look=window.createSensorLook({},root,{onRecenter:()=>resets++});elements['#reset'].onclick();assert.equal(resets,1);assert.equal(look.yaw,0);assert.equal(look.pitch,0);
+ assert(copy.includes('onRecenter:()=>{initialHeading=null;}'));
 });
