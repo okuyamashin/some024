@@ -67,6 +67,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <p id="audioState" role="status" data-en="Sound starts only after you unmute.">ミュートを解除するまで音は鳴りません。</p>
   <div class="row"><label for="masterVolume" data-en="Master">全体音量</label><input id="masterVolume" type="range" min="0" max="100" value="55"><output id="masterVolumeV" for="masterVolume">55%</output></div>
   <div class="row"><label for="engineVolume" data-en="Engine">自機エンジン</label><input id="engineVolume" type="range" min="0" max="100" value="70"><output id="engineVolumeV" for="engineVolume">70%</output></div>
+  <div class="row"><label for="windVolume" data-en="Wind">風切り音</label><input id="windVolume" type="range" min="0" max="100" value="55"><output id="windVolumeV" for="windVolume">55%</output></div>
  </section>
  <h2 data-en="View">視点</h2>
  <div class="seg" id="views">
@@ -134,7 +135,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=9"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=1"></script>
+<script src="kurobe-audio.js?v=2"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1394,13 +1395,13 @@ const engineAudio=new window.FlightEngineAudio();
 function refreshAudioUI(){
  $('muteBtn').setAttribute('aria-pressed',String(engineAudio.muted));
  $('muteBtn').textContent=engineAudio.muted?tr('ミュート中（クリックで解除）','Muted — click to unmute'):tr('音声オン（クリックでミュート）','Sound on — click to mute');
- $('audioState').textContent=engineAudio.error||(engineAudio.muted?tr('ミュートを解除するまで音は鳴りません。','Sound starts only after you unmute.'):paused||document.hidden?tr('ポーズ中はエンジン音も停止します。','Engine audio is paused.'):tr('自機エンジン音を再生中','Playing your engine'));
+ $('audioState').textContent=engineAudio.error||(engineAudio.muted?tr('ミュートを解除するまで音は鳴りません。','Sound starts only after you unmute.'):paused||document.hidden?tr('ポーズ中は音声も停止します。','Audio is paused.'):tr('自機エンジン・風切り音を再生中','Playing engine and wind'));
 }
 $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
- try{engineAudio.update({speed:opt.speed,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
+ try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const [id,channel] of [['masterVolume','master'],['engineVolume','engine']])$(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
+for(const [id,channel] of [['masterVolume','master'],['engineVolume','engine'],['windVolume','wind']])$(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
 document.addEventListener('visibilitychange',()=>{engineAudio.update({hidden:document.hidden});refreshAudioUI();});
 let paused=false;
 function flightPose(){
@@ -1429,7 +1430,7 @@ addEventListener('visibilitychange',()=>{if(document.hidden&&!paused&&PATH)setPa
 function frame(now){
  const real=Math.min(.05,(now-last)/1000);last=now;const dt=real*(opt.slow?.2:1);
  if(!paused){update(dt);updateCamera(real)}build();drawHud(real);drawLock();
- engineAudio.update({speed:opt.speed,paused,hidden:document.hidden});
+ engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});
  flightHost.send(now);
  renderer.render(scene,camera);
  frames++;fpsT+=real;if(fpsT>=.5){fps=Math.round(frames/fpsT);frames=0;fpsT=0}

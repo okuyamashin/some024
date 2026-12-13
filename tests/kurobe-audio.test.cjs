@@ -11,9 +11,9 @@ test('starts muted and does not create an audio context when adjusting volume or
  const s=setup();assert.equal(s.audio.muted,true);s.audio.setLevel('engine',.4);s.audio.setLevel('master',.2);s.audio.update({speed:300,paused:false,hidden:false});assert.equal(s.count(),0);assert.equal(s.sources.length,0);
 });
 test('only explicit unmute creates the engine once and opens the output gate',async()=>{
- const s=setup();await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,7);assert.equal(s.audio.gate.gain.value,1);assert.equal(s.audio.muted,false);
+ const s=setup();await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,8);assert.equal(s.audio.gate.gain.value,1);assert.equal(s.audio.muted,false);
  await s.audio.setMuted(true);assert.equal(s.audio.gate.gain.value,0);s.audio.update({speed:320});assert.equal(s.audio.gate.gain.value,0);
- await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,7);assert.equal(s.audio.gate.gain.value,1);
+ await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,8);assert.equal(s.audio.gate.gain.value,1);
 });
 test('pause and hidden gate engine audio without overriding the user mute setting',async()=>{
  const s=setup();await s.audio.setMuted(false);s.audio.update({paused:true});assert.equal(s.audio.gate.gain.value,0);s.audio.update({paused:false,hidden:true});assert.equal(s.audio.gate.gain.value,0);
@@ -26,5 +26,14 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=1'));assert(!client.includes('kurobe-audio.js'));assert(!client.includes('FlightEngineAudio'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=2'));assert(!client.includes('kurobe-audio.js'));assert(!client.includes('FlightEngineAudio'));
+});
+
+test('wind rises with speed and turning, with an independent wind volume',async()=>{
+ const s=setup();s.audio.setLevel('wind',.4);assert.equal(s.count(),0);await s.audio.setMuted(false);assert.equal(s.audio.wind.gain.value,.4);
+ s.audio.ctx.currentTime=1;s.audio.update({speed:60,bank:0,turnRate:0});const slow=s.audio.windAir.gain.value;
+ s.audio.ctx.currentTime=2;s.audio.update({speed:320});assert(s.audio.windAir.gain.value>slow);const straight=s.audio.windAir.gain.value;
+ s.audio.ctx.currentTime=3;s.audio.update({bank:.8,turnRate:.3});assert(s.audio.windAir.gain.value>straight);assert(s.audio.windPan.pan.value>0);
+ s.audio.setLevel('wind',0);assert.equal(s.audio.wind.gain.value,0);assert.equal(s.audio.engine.gain.value,.7);assert.equal(s.audio.muted,false);
+ await s.audio.setMuted(true);assert.equal(s.audio.gate.gain.value,0);
 });
