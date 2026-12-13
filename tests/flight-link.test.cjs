@@ -6,7 +6,7 @@ function pose(seq=0,paused=false,x=0){return {t:'pose',v:1,seq,paused,pos:[x,100
 function setup(){
  let clock=0,number=0;const queue=[],timers=new Map(),peers=new Map();
  class Events{constructor(){this.handlers={};}on(event,fn){(this.handlers[event]??=[]).push(fn);return this;}emit(event,value){for(const fn of this.handlers[event]||[])fn(value);}}
- class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(!this.open)throw Error('closed');const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
+ class Conn extends Events{constructor(){super();this.open=false;this.bufferSize=0;}send(data){if(JSON.stringify(data).length>8192)throw Error('message size limit');if(!this.open)throw Error('closed');const copy=structuredClone(data);queue.push(()=>{if(this.other.open)this.other.emit('data',copy);});}close(){if(!this.open)return;this.open=false;this.other.open=false;queue.push(()=>{this.emit('close');this.other.emit('close');});}}
  class Peer extends Events{
   constructor(id){super();this.id=typeof id==='string'?id:'guest-'+(++number);this.destroyed=false;this.disconnected=false;peers.set(this.id,this);queue.push(()=>this.emit('open',this.id));}
   connect(id){const a=new Conn(),b=new Conn();a.other=b;b.other=a;queue.push(()=>{const host=peers.get(id);if(!host){this.emit('error',{type:'peer-unavailable'});return;}host.emit('connection',b);a.open=b.open=true;a.emit('open');b.emit('open');});return a;}
@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync4b#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync4c#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -95,4 +95,16 @@ test('weapon effects replay once and a short-lived projectile can still flash an
  const p={simTime:1.1,projectiles:[],weaponEvents:[weaponEvent(1,'flash',1),weaponEvent(2,'hit',1.02),weaponEvent(3,'trace',1.02)]};
  tracker.consume(p,e=>played.push(e.kind));tracker.consume(p,e=>played.push(e.kind));assert.deepEqual(played,['flash','hit','trace']);
  tracker.consume({simTime:5,weaponEvents:[weaponEvent(4,'explode',1)]},e=>played.push(e.kind));assert.equal(played.length,3);
+});
+test('large projectile snapshots are chunked under channel limit and reassembled across host/client',()=>{
+ const s=setup();let current={...pose(),simTime:1,projectiles:Array.from({length:150},(_,i)=>shot(i+1)),weaponEvents:Array.from({length:100},(_,i)=>weaponEvent(i+1))};let url;
+ const encoded=s.api.encodePacket(current);assert(encoded.length>1);assert(encoded.every(c=>JSON.stringify(c).length<8192));
+ const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();const client=s.api.createClient(new URL(url).hash.slice(8));s.flush();
+ assert.equal(client.sample(s.now()).projectiles.length,150);assert.equal(client.sample(s.now()).weaponEvents.length,100);
+ current={...current,paused:true};host.send(s.now(),true);s.flush();assert.equal(client.sample(s.now()).paused,true);host.destroy();client.destroy();
+});
+test('chunk assembler ignores incomplete, invalid and old groups without emitting partial scenes',()=>{
+ const {api}=setup(),assembler=api.createAssembler(),packet={...pose(10),simTime:1,projectiles:Array.from({length:80},(_,i)=>shot(i+1))},chunks=api.encodePacket(packet);
+ assert.equal(assembler.push({...chunks[0],total:9999},0),null);assert.equal(assembler.push(chunks[0],0),null);
+ let result;for(const chunk of chunks.slice(1).reverse())result=assembler.push(chunk,10)||result;assert.equal(result.projectiles.length,80);assert.equal(assembler.push(chunks[0],20),null);
 });

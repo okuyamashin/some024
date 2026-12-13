@@ -58,6 +58,22 @@
  function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');}
  // 認証情報をコードへ含めないSTUN直接接続。
  const options=()=>({config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.relay.metered.ca:80'}]}});
+ // WebRTC実装による1メッセージの上限を超えないよう小さく分割する。
+ function encodePacket(packet){const json=JSON.stringify(packet),size=4000;if(json.length<=size)return [packet];const total=Math.ceil(json.length/size);return Array.from({length:total},(_,index)=>({t:'chunk',v:VERSION,group:packet.seq,index,total,data:json.slice(index*size,(index+1)*size)}));}
+ function createAssembler(){
+  let current=null,lastGroup=-1;
+  function clear(){current=null;lastGroup=-1;}
+  function push(chunk,now){
+   if(chunk.v!==VERSION||!Number.isSafeInteger(chunk.group)||chunk.group<0||!Number.isInteger(chunk.index)||!Number.isInteger(chunk.total)||chunk.total<1||chunk.total>256||chunk.index<0||chunk.index>=chunk.total||typeof chunk.data!=='string'||chunk.data.length>4000||chunk.group<=lastGroup)return null;
+   if(current&&now-current.at>2000)current=null;
+   if(!current||chunk.group>current.group)current={group:chunk.group,total:chunk.total,parts:new Map(),at:now};
+   if(chunk.group!==current.group||chunk.total!==current.total)return null;
+   current.parts.set(chunk.index,chunk.data);if(current.parts.size!==current.total)return null;
+   const json=Array.from({length:current.total},(_,i)=>current.parts.get(i)).join('');lastGroup=current.group;current=null;
+   try{const packet=JSON.parse(json);return packet.seq===lastGroup?packet:null;}catch{return null;}
+  }
+  return {push,clear};
+ }
  function createHost({getPose,onStatus=()=>{},onUrl=()=>{}}){
   let peer=null,conn=null,seq=0,lastSent=-Infinity,lastSeen=0,retry=null,stopped=false;
   const id=PREFIX+randomId();
@@ -67,13 +83,13 @@
    const pose=getPose();if(!pose)return;
    const packet={...pose,t:'pose',v:VERSION,seq:seq++};
    if(!validPose(packet)){onStatus('invalid:'+invalidReason(packet));return;}
-   try{conn.send(packet);lastSent=now;}catch{drop(conn);}
+   try{for(const chunk of encodePacket(packet))conn.send(chunk);lastSent=now;}catch(error){drop(conn);onStatus('send-error: '+error.message);}
   }
   function start(){
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4b');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync4c');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);onStatus(conn?.open?'linked':'waiting');});
    peer.on('connection',c=>{
     let accepted=false;
     c.on('data',msg=>{
@@ -130,7 +146,7 @@
   return {push,sample,clear(){frames=[];lastSeq=-1;lastAt=-Infinity;},fresh:now=>now-lastAt<=1500};
  }
  function createClient(id,{onStatus=()=>{}}={}){
-  const buffer=createBuffer();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,linked=false;
+  const buffer=createBuffer(),assembler=createAssembler();let peer=null,conn=null,retry=null,retryWait=1000,lastPong=0,stopped=false,linked=false;
   function schedule(){
    if(stopped||retry)return;
    linked=false;onStatus('connecting');
@@ -149,10 +165,11 @@
    if(!peer.id){schedule();return;}
    if(conn)try{conn.close();}catch{}
    const c=peer.connect(id,{reliable:true,serialization:'json'});conn=c;
-   c.on('open',()=>{if(conn!==c)return;buffer.clear();lastPong=performance.now();retryWait=1000;clearTimeout(retry);retry=null;c.send({t:'hello',v:VERSION});});
+   c.on('open',()=>{if(conn!==c)return;buffer.clear();assembler.clear();lastPong=performance.now();retryWait=1000;clearTimeout(retry);retry=null;c.send({t:'hello',v:VERSION});});
    c.on('data',p=>{
     if(c!==conn||!p||p.v!==VERSION)return;
     const now=performance.now();
+    if(p.t==='chunk'){p=assembler.push(p,now);if(!p)return;}
     if(p.t==='pong'){lastPong=now;return;}
     if(p.t==='pose'&&!validPose(p)){onStatus('invalid:'+invalidReason(p));return;}
     if(buffer.push(p,now)){lastPong=now;linked=true;onStatus(p.paused?'paused':'linked');}
@@ -171,5 +188,5 @@
   onStatus('connecting');connect();
   return {sample:buffer.sample,fresh:now=>linked&&buffer.fresh(now),destroy(){stopped=true;clearInterval(timer);clearTimeout(retry);document.removeEventListener('visibilitychange',visible);peer?.destroy();}};
  }
- global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker};
+ global.FlightLink={createHost,createClient,createBuffer,validPose,roomFromHash,interpolateEnemies,createDeathTracker,interpolateProjectiles,createWeaponTracker,encodePacket,createAssembler};
 })(window);
