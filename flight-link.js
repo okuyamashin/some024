@@ -17,6 +17,7 @@
   for(const [key,limit,validator] of [['projectiles',512,validShot],['weaponEvents',256,validWeaponEvent],['sites',96,validSite]]){
    if(p[key]!==undefined&&(!Array.isArray(p[key])||p[key].length>limit||!p[key].every(validator)||new Set(p[key].map(x=>x.id)).size!==p[key].length||!finite(p.simTime)))return false;
   }
+  if(p.smokeZones!==undefined&&(!Array.isArray(p.smokeZones)||p.smokeZones.length>64||!p.smokeZones.every(z=>validVector(z.pos,3)&&finite(z.radius)&&z.radius>0&&z.radius<=300)))return false;
   return true;
  }
  function invalidReason(p){
@@ -115,7 +116,7 @@
    if(stopped)return;
    if(!global.Peer){onStatus('unavailable');return;}
    peer=new global.Peer(id,options());onStatus('connecting');
-   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync7');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
+   peer.on('open',()=>{const url=new URL('kurobe-sensor.html',location.href);url.searchParams.set('v','sync8');url.hash='flight='+encodeURIComponent(id);onUrl(url.href);notify();});
    peer.on('connection',c=>{
     c.on('data',msg=>{
      if(!msg||msg.v!==VERSION)return;
@@ -164,6 +165,7 @@
    if(a.pose.enemies&&b.pose.enemies)out.enemies=interpolateEnemies(a.pose.enemies,b.pose.enemies,u);
    if(a.pose.projectiles&&b.pose.projectiles)out.projectiles=interpolateProjectiles(a.pose.projectiles,b.pose.projectiles,u);
    if(a.pose.weaponEvents&&b.pose.weaponEvents)out.weaponEvents=u<1?a.pose.weaponEvents:b.pose.weaponEvents;
+   if(a.pose.smokeZones&&b.pose.smokeZones)out.smokeZones=u<1?a.pose.smokeZones:b.pose.smokeZones;
    if(a.pose.sites&&b.pose.sites)out.sites=u<1?a.pose.sites:b.pose.sites;
    if(a.pose.deaths&&b.pose.deaths)out.deaths=u<1?a.pose.deaths:b.pose.deaths;
    if(finite(a.pose.simTime)&&finite(b.pose.simTime))out.simTime=a.pose.simTime+(b.pose.simTime-a.pose.simTime)*u;

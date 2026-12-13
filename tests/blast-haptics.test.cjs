@@ -37,3 +37,17 @@ test('diagnostic test lasts 200ms and distinguishes browser rejection from a sen
 test('distance diagnostic reports a remote blast even when it is outside vibration range',()=>{
  const s=setup();s.h.activate();s.h.process(pose([event(1,'explode',300)]),[0,0,0]);assert.equal(s.calls.length,0);assert.equal(s.blasts[0].distance,300);assert.equal(s.blasts[0].radius,80);
 });
+test('distant explosion reacts later when the client approaches its remaining smoke',()=>{
+ const s=setup();s.h.activate();const p=pose([event(1,'explode',300)],{smokeZones:[{pos:[300,0,0],radius:20}]});
+ s.h.process(p,[0,0,0]);assert.equal(s.calls.length,0);
+ s.at(1000);p.simTime=3;p.weaponEvents=[];s.h.process(p,[270,0,0]);assert.equal(s.calls.length,1);assert(s.calls[0]>=25&&s.calls[0]<=65);assert.equal(s.blasts.at(-1).kind,'smoke');
+ s.at(1200);s.h.process(p,[280,0,0]);assert.equal(s.calls.length,1);
+ s.at(1800);s.h.process(p,[280,0,0]);assert.equal(s.calls.length,2);
+ s.at(2600);p.smokeZones=[];s.h.process(p,[300,0,0]);assert.equal(s.calls.length,2);
+});
+test('smoke cannot vibrate while paused, stale, hidden or disabled',()=>{
+ const s=setup();s.h.activate();const p=pose([],{paused:true,smokeZones:[{pos:[0,0,0],radius:20}]});
+ s.h.process(p,[0,0,0]);assert.equal(s.calls.length,0);p.paused=false;
+ s.h.process(p,[0,0,0],false);assert.equal(s.calls.length,0);s.page.hidden=true;s.h.process(p,[0,0,0]);assert.equal(s.calls.length,0);s.page.hidden=false;
+ s.h.setEnabled(false);s.h.process(p,[0,0,0]);assert.equal(s.calls.length,0);
+});

@@ -34,7 +34,7 @@ test('interpolates translation and orientation; rejects old packets; freezes imm
 test('host/client handshake, pose stream, pause/resume and disconnect freeze work together',()=>{
  const s=setup();let current=pose(0,false,10),url;const states=[];
  const host=s.api.createHost({getPose:()=>current,onUrl:u=>url=u});s.flush();
- assert(url.includes('kurobe-sensor.html?v=sync7#flight=some024-flight-'));
+ assert(url.includes('kurobe-sensor.html?v=sync8#flight=some024-flight-'));
  const client=s.api.createClient(new URL(url).hash.slice(8),{onStatus:state=>states.push(state)});s.flush();
  assert.equal(client.sample(s.now()).pos[0],10);assert(client.fresh(s.now()));
  current=pose(0,false,30);s.tick(100);assert.equal(client.sample(s.now()+80).pos[0],30);
@@ -136,4 +136,9 @@ test('aim selection honors portrait/landscape FOV, roll, rear view, dead targets
  assert.equal(api.selectViewTarget(view([0,0,Math.SQRT1_2,Math.SQRT1_2],60,2),origin,[high]).id,4);
  assert.equal(api.selectViewTarget(view(),origin,[center],()=>false),null);
  assert.equal(api.selectViewTarget(view(),origin,[target(5,[0,0,-100],0)]),null);
+});
+test('smoke proximity zones validate bounds and remain synchronized when paused',()=>{
+ const {api}=setup(),p={...pose(1),simTime:1,smokeZones:[{pos:[1,2,3],radius:20}]};assert(api.validPose(p));assert(!api.validPose({...p,smokeZones:[{pos:[1,2,3],radius:NaN}]}));
+ assert(!api.validPose({...p,smokeZones:Array.from({length:65},()=>({pos:[0,0,0],radius:20}))}));
+ const buffer=api.createBuffer();buffer.push(p,0);buffer.push({...p,seq:2,paused:true,smokeZones:[{pos:[10,20,30],radius:25}]},100);assert.equal(buffer.sample(100).smokeZones[0].pos[0],10);
 });

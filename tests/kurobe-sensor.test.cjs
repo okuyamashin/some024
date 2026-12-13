@@ -71,3 +71,7 @@ test('host assigns stable projectile IDs, launch metadata and bounded event hist
  const first=vm.runInContext('projectileSnapshot()',state)[0];assert.equal(first.id,1);assert.equal(first.born,1);assert.equal(first.origin[2],2);state.bullets[0].x=50;assert.equal(vm.runInContext('projectileSnapshot()[0].id',state),1);
  vm.runInContext("for(let i=0;i<1000;i++)weaponEffect('hit',[0,0,0])",state);assert.equal(vm.runInContext('weaponEvents.length',state),256);
 });
+test('host proximity zones include visible explosion smoke, excluding exhaust, delayed or faded smoke',()=>{
+ const state={parts:[{kind:'smoke',blastSmoke:true,x:100,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6},{kind:'smoke',x:0,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6},{kind:'smoke',blastSmoke:true,x:0,y:0,z:0,age:1,life:5,r0:3,r1:15,peak:.6,delay:.1},{kind:'smoke',blastSmoke:true,x:0,y:0,z:0,age:5,life:5,r0:3,r1:15,peak:.6}],player:{pos:{x:0,y:0,z:0}},easeOutCubic:t=>1-(1-t)**3};
+ vm.createContext(state);vm.runInContext(original.slice(original.indexOf('function snapshotSmokeZones('),original.indexOf('function projectileSnapshot(')),state);const zones=vm.runInContext('snapshotSmokeZones()',state);assert.equal(zones.length,1);assert.equal(zones[0].pos[0],100);assert(zones[0].radius>3);
+});
