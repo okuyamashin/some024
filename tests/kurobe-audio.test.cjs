@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=6'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=7'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast']){
+ for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -181,23 +181,35 @@ test('small explosions have a short decay, stereo position and distance attenuat
  assert(small.rate>big.rate&&small.level<big.level);
 });
 
-test('small and ground blasts each sound once, with no repeats for secondary or airborne effects',()=>{
- const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),sounds=[],ground=[],effects=[],scheduled=[];
+test('only large aircraft play three secondary sounds in sync with their visual effects',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),sounds=[],ground=[],large=[],effects=[],scheduled=[],visuals=[];
  class Vec{
   constructor(x,y,z){Object.assign(this,{x,y,z});}
   applyMatrix4(m){this.x-=m.offset;return this;}
   length(){return Math.hypot(this.x,this.y,this.z);}
  }
- const state={V3:Vec,camera:{matrixWorldInverse:{offset:10}},engineAudio:{playSmallBlast:(...args)=>sounds.push(args),playGroundBlast:(...args)=>ground.push(args)},
+ const state={V3:Vec,camera:{matrixWorldInverse:{offset:10}},engineAudio:{playSmallBlast:(...args)=>sounds.push(args),playGroundBlast:(...args)=>ground.push(args),playLargeBlast:(...args)=>large.push(args)},
   heightAt:()=>3,weaponEffect:(...args)=>effects.push(args),
-  explode(){},rand:()=>0,schedule:(delay,fn)=>scheduled.push(fn),opt:{shake:false}};
+  explode:(...args)=>visuals.push(args),rand:(lo,hi)=>(lo+hi)/2,schedule:(delay,fn)=>scheduled.push({delay,fn}),opt:{shake:false}};
  vm.runInNewContext(host.slice(host.indexOf('function blast('),host.indexOf('const CLEAR=')),state);
  state.blast('small',7,4,0,1,'fire',[1,2,3]);
  state.blast('small',13,0,4,1.5,'fire');
  state.blast('ground',13,4,0,1,'fire');
  state.groundImpact(7,0,.6,'plasma');
- state.blast('large',0,0,0,1,'fire');state.blast('chain',0,0,0,1,'fire');
- for(const fn of scheduled)fn();
+ state.blast('chain',0,0,0,1,'fire');
+ for(const event of scheduled)event.fn();
+ assert.deepEqual(large,[]);
+ scheduled.length=0;visuals.length=0;
+ state.blast('large',13,4,0,1,'fire');
+ assert.deepEqual(large,[[5,3,1,false]]);
+ assert.equal(scheduled.length,3);
+ state.camera.matrixWorldInverse.offset=16;
+ for(const {delay,fn} of scheduled){
+  assert(delay>=.12&&delay<=.5);fn();
+  assert.equal(large.length,visuals.length);
+  assert.deepEqual(large.at(-1),[5,-3,visuals.at(-1)[3],true]);
+ }
+ assert.equal(large.length,4);
  assert.deepEqual(sounds,[[5,-3,1],[5,3,1.5]]);
  assert.deepEqual(ground,[[5,3,1],[5,-3,.6]]);
  assert.deepEqual(JSON.parse(JSON.stringify(effects)),[['explode',[7,4,0],.6,'plasma']]);
@@ -245,4 +257,37 @@ test('ground events stay distinct from near misses and midair missile explosions
   host.slice(host.indexOf('function updateMissiles('),host.indexOf('const lockV=')),state);
  state.updateBossShots(.01);state.updateMissiles(.01);
  assert.deepEqual(calls,[['impact',100,20,.5,'fire'],['ground'],['impact',100,20,.6,'fire']]);
+});
+
+test('large blast and quieter secondary bursts share one level and respect the audio gate',async()=>{
+ const s=setup(),a=s.audio;
+ const play=()=>{a.playLargeBlast(100,-50);a.playLargeBlast(100,50,.5,true);};
+ a.setLevel('largeBlast',.4);play();assert.equal(s.count(),0);
+ await a.setMuted(false);
+ assert.equal(a.largeBlast.gain.value,.4);assert.equal(a.largeBlast.connected,a.master);
+ const before=s.sources.length;
+ a.update({paused:true});play();a.update({paused:false,hidden:true});play();
+ a.update({hidden:false});a.setLevel('master',0);play();
+ a.setLevel('master',.55);a.setLevel('largeBlast',0);play();
+ assert.equal(a.largeBlast.gain.value,0);assert.equal(a.smallBlast.gain.value,.8);assert.equal(a.groundBlast.gain.value,.8);
+ a.setLevel('largeBlast',.8);await a.setMuted(true);play();assert.equal(s.sources.length,before);
+ a.setLevel('smallBlast',0);a.setLevel('groundBlast',0);
+ await a.setMuted(false);play();a.playLargeBlast(600,0);
+ const [main,secondary,far]=s.sources.slice(before);
+ for(const shot of [main,secondary,far]){
+  assert.equal(shot.connected.connected.connected,a.largeBlast);assert(!shot.loop);
+ }
+ assert(main.connected.gain.value>secondary.connected.gain.value);
+ assert(main.connected.gain.value>far.connected.gain.value);
+ assert(main.connected.connected.pan.value<0&&secondary.connected.connected.pan.value>0);
+ assert(a.largeBlastSounds.includes(main.buffer));assert(a.smallBlastSounds.includes(secondary.buffer));
+ const rate=a.ctx.sampleRate,energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+ for(const buffer of a.largeBlastSounds){
+  const data=buffer.getChannelData(0);
+  assert(data.length>secondary.buffer.getChannelData(0).length);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  const tail=energy(data.slice(rate,1.2*rate));
+  assert(tail>.01&&tail<energy(data.slice(0,.2*rate))*.1);
+  assert(Math.abs(data[0])===0&&Math.abs(data.at(-1))<.001);
+ }
 });
