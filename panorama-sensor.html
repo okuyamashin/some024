@@ -9,12 +9,44 @@
 <canvas id="view" aria-label="正距円筒パノラマの360度見回し"></canvas>
 <header><h1>360° センサー見回しテスト</h1><p>世界地図の内側を見回す · 左右90° → 360°</p><p id="readout">方位 000°</p></header>
 <div class="cross">＋</div>
-<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
+<footer><p id="status" role="status">スマホを立てて持ち、「センサー開始」を押してください。</p><button id="start">センサー開始</button><button id="reset">ここを正面にする</button><label><input id="stabilize" type="checkbox" checked> 静止時に固定</label><p><small>左右だけを操作します。上下は赤道向きで固定。ドラッグ・← → キーでも確認できます。</small></p></footer>
 <script>
 'use strict';
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),readout=document.querySelector('#readout');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
 let yaw=0,lastHeading=null,sensor=false,lastEvent=0,drag=null;
+const stabilize=document.querySelector('#stabilize');
+let lastMotion=-Infinity,quietSince=null,locked=false,gravityBaseline=null,motionReady=false;
+function resetMotion(){lastHeading=null;lastMotion=-Infinity;quietSince=null;locked=false;gravityBaseline=null;motionReady=false;}
+function vector(value,axes){return value&&axes.every(k=>Number.isFinite(value[k]))?axes.map(k=>value[k]):null;}
+function motion(e){
+ if(!sensor)return;
+ const now=performance.now(),rate=vector(e.rotationRate,['alpha','beta','gamma']);
+ const linear=vector(e.acceleration,['x','y','z']),gravity=vector(e.accelerationIncludingGravity,['x','y','z']);
+ if(!rate||(!linear&&!gravity)){if(motionReady)resetMotion();return;}
+ const gap=now-lastMotion;
+ if(gap>500){quietSince=null;locked=false;lastHeading=null;gravityBaseline=null;}
+ lastMotion=now;motionReady=true;
+ let accel;
+ if(linear)accel=Math.hypot(...linear);
+ else{
+  // 重力込みしか得られない端末では、低域通過した重力ベクトルとの差を使う。
+  if(!gravityBaseline)gravityBaseline=gravity.slice();
+  accel=Math.hypot(...gravity.map((v,i)=>v-gravityBaseline[i]));
+  const weight=1-Math.exp(-Math.min(gap,100)/500);
+  gravityBaseline=gravity.map((v,i)=>gravityBaseline[i]+weight*(v-gravityBaseline[i]));
+ }
+ const speed=Math.hypot(...rate);
+ if(!stabilize.checked){quietSince=null;locked=false;return;}
+ if(locked){
+  if(speed>.5||accel>.25){locked=false;quietSince=null;lastHeading=null;}
+ }else if(speed<.22&&accel<.12){
+  if(quietSince===null)quietSince=now;
+  if(now-quietSince>=350){locked=true;lastHeading=null;}
+ }else quietSince=null;
+}
+window.addEventListener('devicemotion',motion);
+stabilize.onchange=resetMotion;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // DeviceOrientation の Z-X-Y 回転から、スマホ背面が向く水平方位を求める。
 // 縦持ち・横持ちとも背面の方向を使うため、画面の回転角には依存しない。
@@ -29,8 +61,12 @@ function orientation(e){
  lastEvent=performance.now();
  const h=heading(e.alpha,e.beta,e.gamma);
  if(h===null){lastHeading=null;status.textContent='スマホを起こしてください。平置きでは左右の向きを測れません。';return;}
+ const fresh=performance.now()-lastMotion<=500;
+ if(locked&&!fresh){locked=false;quietSince=null;lastHeading=null;}
+ if(stabilize.checked&&locked&&fresh){lastHeading=null;status.textContent='静止中 · 視点を固定しています。';return;}
  if(lastHeading!==null)yaw=wrap(yaw+wrap(h-lastHeading)*4);
- lastHeading=h;status.textContent='センサー受信中 · スマホを左右へ向けてください。';
+ lastHeading=h;
+ status.textContent=!stabilize.checked?'静止時の固定はオフ · 4倍旋回':fresh?'動作中 · 4倍旋回（静止すると固定）':'4倍旋回 · 静止判定用の加速度・回転速度を受信できていません。';
 }
 window.addEventListener('deviceorientation',orientation);
 document.querySelector('#start').onclick=async()=>{
@@ -38,16 +74,17 @@ document.querySelector('#start').onclick=async()=>{
  try{
   if(!window.isSecureContext)throw Error('センサーにはHTTPSまたはlocalhostでの接続が必要です。');
   if(!window.DeviceOrientationEvent)throw Error('このブラウザは姿勢センサーに対応していません。ドラッグで確認できます。');
-  if(typeof DeviceOrientationEvent.requestPermission==='function'){
-   const result=await DeviceOrientationEvent.requestPermission();
-   if(result!=='granted')throw Error('センサーが許可されませんでした。ブラウザの設定を確認してください。');
-  }
-  sensor=true;lastHeading=null;lastEvent=performance.now();status.textContent='センサーの受信を待っています…';button.textContent='センサー再接続';
+  // 両方の許可要求を、ボタン操作から直接開始する。
+  const orientationPermission=typeof DeviceOrientationEvent.requestPermission==='function'?DeviceOrientationEvent.requestPermission():Promise.resolve('granted');
+  const motionPermission=window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'?DeviceMotionEvent.requestPermission():Promise.resolve('granted');
+  const results=await Promise.allSettled([orientationPermission,motionPermission]);
+  if(results[0].status!=='fulfilled'||results[0].value!=='granted')throw Error('姿勢センサーが許可されませんでした。ブラウザの設定を確認してください。');
+  sensor=true;resetMotion();lastEvent=performance.now();status.textContent=results[1].status==='fulfilled'&&results[1].value==='granted'?'センサーの受信を待っています…':'動作センサーが許可されていません。静止固定なしで旋回します。';button.textContent='センサー再接続';
  }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 };
-document.querySelector('#reset').onclick=()=>{yaw=0;lastHeading=null;};
-window.addEventListener('orientationchange',()=>{lastHeading=null;});
-document.addEventListener('visibilitychange',()=>{lastHeading=null;});
+document.querySelector('#reset').onclick=()=>{yaw=0;resetMotion();};
+window.addEventListener('orientationchange',resetMotion);
+document.addEventListener('visibilitychange',resetMotion);
 canvas.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX};canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=e=>{if(drag&&drag.id===e.pointerId){yaw=wrap(yaw-(e.clientX-drag.x)/canvas.clientWidth*Math.PI);drag.x=e.clientX;}};
 canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;};
