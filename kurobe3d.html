@@ -71,6 +71,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="gunVolume" data-en="Machine gun">機銃音</label><input id="gunVolume" type="range" min="0" max="100" value="65"><output id="gunVolumeV" for="gunVolume">65%</output></div>
   <div class="row"><label for="missileVolume" data-en="Missile launch">ミサイル発射音</label><input id="missileVolume" type="range" min="0" max="100" value="70"><output id="missileVolumeV" for="missileVolume">70%</output></div>
   <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
+  <div class="row"><label for="groundBlastVolume" data-en="Ground blast">地上爆破音</label><input id="groundBlastVolume" type="range" min="0" max="100" value="80"><output id="groundBlastVolumeV" for="groundBlastVolume">80%</output></div>
  </section>
  <h2 data-en="View">視点</h2>
  <div class="seg" id="views">
@@ -91,6 +92,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <button data-t="small" aria-pressed="false" data-en="Small">小型機</button>
   <button data-t="large" aria-pressed="true" data-en="Large">大型機</button>
   <button data-t="chain" aria-pressed="false" data-en="Boss chain">ボス連鎖</button>
+ <button data-t="ground" aria-pressed="false" data-en="Ground">地上</button>
  </div>
  <h2 data-en="Color">色</h2>
  <div class="seg" id="palettes">
@@ -114,7 +116,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
  <label class="chk"><input type="checkbox" id="shake" checked><span data-en="Camera shake">画面の揺れ</span></label>
  <label class="chk"><input type="checkbox" id="slow"><span data-en="Slow motion (S)">スロー再生（S）</span></label>
  <label class="chk"><input type="checkbox" id="hazeOn" checked><span data-en="Haze inside smoke">煙の中で視界をかすませる</span></label>
- <p class="keys" data-en="Click / tap: explode ahead　1–3: type　M: missile　S: slow motion　C: view　P: pause">クリック・タップ：前方で爆発　1〜3：種類　M：ミサイル　S：スロー　C：視点切り替え　P：ポーズ</p>
+ <p class="keys" data-en="Click / tap: explode ahead　1–4: type　M: missile　S: slow motion　C: view　P: pause">クリック・タップ：前方で爆発　1〜4：種類　M：ミサイル　S：スロー　C：視点切り替え　P：ポーズ</p>
 </details>
 <div id="slowTag" class="tag" hidden>SLOW ×0.2</div>
 <div id="pauseTag" class="tag" hidden data-en="PAUSED">一時停止中</div>
@@ -139,7 +141,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=11"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=5"></script>
+<script src="kurobe-audio.js?v=6"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -494,7 +496,7 @@ function setSlow(v){opt.slow=v;$('slow').checked=v;$('slowTag').hidden=!v}
 $('slow').addEventListener('change',e=>setSlow(e.target.checked));
 addEventListener('keydown',e=>{
  if(e.target.tagName==='INPUT'&&e.target.type==='range')return;
- const k={Digit1:'small',Digit2:'large',Digit3:'chain'}[e.code];if(k){opt.type=k;press($('types'),'t',k)}
+ const k={Digit1:'small',Digit2:'large',Digit3:'chain',Digit4:'ground'}[e.code];if(k){opt.type=k;press($('types'),'t',k)}
  if(e.code==='KeyS')setSlow(!opt.slow);
  if(e.code==='KeyP')setPause(!paused);
  if(e.code==='KeyM')fireMissile(true);
@@ -892,7 +894,9 @@ function blast(type,x,y,z,s,pal,v=[0,0,0]){
   explode(x,y,z,.6*s,pal,v);
   const relative=new V3(x,y,z).applyMatrix4(camera.matrixWorldInverse);
   engineAudio.playSmallBlast(relative.length(),relative.x,s);
- }else if(type==='large'){
+ }else if(type==='large'||type==='ground'){
+  // 陣地の二次爆発は映像のみ。地上音は最初の一度だけ鳴らす。
+  if(type==='ground')playGroundBlastAt(x,y,z,s);
   explode(x,y,z,1.2*s,pal,v);
   for(let i=0;i<3;i++){const o=[rand(-7,7)*s,rand(-5,5)*s,rand(-7,7)*s];schedule(rand(.12,.5),()=>explode(x+o[0],y+o[1],z+o[2],rand(.4,.6)*s,pal))}
  }else{
@@ -900,6 +904,17 @@ function blast(type,x,y,z,s,pal,v=[0,0,0]){
   schedule(1.85,()=>{explode(x,y,z,2.4*s,pal);if(opt.shake)shake=Math.max(shake,2.5*s)});
   schedule(2.05,()=>{for(let i=0;i<4;i++){const a=i/4*Math.PI*2+rand(-.3,.3);explode(x+Math.cos(a)*16*s,y+Math.sin(a)*6*s,z+rand(-8,8),.8*s,pal)}});
  }
+}
+
+function playGroundBlastAt(x,y,z,size){
+ const relative=new V3(x,y,z).applyMatrix4(camera.matrixWorldInverse);
+ engineAudio.playGroundBlast(relative.length(),relative.x,size);
+}
+function groundImpact(x,z,size,pal){
+ const y=heightAt(x,z)+1;
+ weaponEffect('explode',[x,y,z],size,pal);
+ explode(x,y,z,size,pal);
+ playGroundBlastAt(x,y,z,size);
 }
 
 /* ---------- 自機：航路に沿って進み、航路から少しだけ横・上下にずれる ---------- */
@@ -978,7 +993,7 @@ function updateBossShots(dt){
  for(let i=bossShots.length-1;i>=0;i--){const b=bossShots[i];b.age+=dt;b.vy-=4*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
   const d=Math.hypot(b.x-player.pos.x,b.y-player.pos.y,b.z-player.pos.z);
   if(d<7){weaponEffect('explode',[b.x,b.y,b.z],.35);explode(b.x,b.y,b.z,.35,'fire');if(opt.shake)shake=Math.max(shake,.8);bossShots.splice(i,1);continue}// 至近弾
-  if(b.y<heightAt(b.x,b.z)){weaponEffect('explode',[b.x,heightAt(b.x,b.z)+1,b.z],.5);explode(b.x,heightAt(b.x,b.z)+1,b.z,.5,'fire');bossShots.splice(i,1);continue}
+  if(b.y<heightAt(b.x,b.z)){groundImpact(b.x,b.z,.5,'fire');bossShots.splice(i,1);continue}
   if(b.age>3)bossShots.splice(i,1)}
 }
 /* ---------- 対空砲陣地：谷底から撃ち上げてくる。自機はミサイルで壊す ---------- */
@@ -1110,9 +1125,9 @@ function updateMissiles(dt){
   m.obj.position.copy(m.pos);m.obj.lookAt(tmpA.copy(m.pos).add(m.vel));
   let boom=false;
   if(alive&&m.pos.distanceTo(t.pos)<(t.r?t.r+3:7)){boom=true;
-   if(t.dead!==undefined){t.dead=.001;t.obj.userData.yaw.visible=false;weaponEffect('blast',t.pos.toArray(),1,opt.pal);blast('large',t.pos.x,t.pos.y,t.pos.z,1,opt.pal)}
+   if(t.dead!==undefined){t.dead=.001;t.obj.userData.yaw.visible=false;weaponEffect('blast',t.pos.toArray(),1,opt.pal);blast('ground',t.pos.x,t.pos.y,t.pos.z,1,opt.pal)}
    else{t.hp-=t.kind==='boss'?14:99;t.hit=.1;weaponEffect('explode',m.pos.toArray(),.8,opt.pal);explode(m.pos.x,m.pos.y,m.pos.z,.8,opt.pal)}}
-  else if(m.pos.y<heightAt(m.pos.x,m.pos.z)){boom=true;weaponEffect('explode',[m.pos.x,heightAt(m.pos.x,m.pos.z)+1,m.pos.z],.6,opt.pal);explode(m.pos.x,heightAt(m.pos.x,m.pos.z)+1,m.pos.z,.6,opt.pal)}
+  else if(m.pos.y<heightAt(m.pos.x,m.pos.z)){boom=true;groundImpact(m.pos.x,m.pos.z,.6,opt.pal)}
   else if(m.age>9){boom=true;weaponEffect('explode',m.pos.toArray(),.4,opt.pal);explode(m.pos.x,m.pos.y,m.pos.z,.4,opt.pal)}
   if(boom){if(t&&t.locked)t.locked--;scene.remove(m.obj);missiles.splice(i,1)}
  }
@@ -1233,6 +1248,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(!PATH)return;
  ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1),camera);
  const p=keepAbove(ray.ray.origin.clone().addScaledVector(ray.ray.direction,110),4);
+ if(opt.type==='ground')p.y=heightAt(p.x,p.z)+1;
  blast(opt.type,p.x,p.y,p.z,opt.size,opt.pal);
 });
 
@@ -1413,7 +1429,7 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const channel of ['master','engine','wind','gun','missile','smallBlast']){
+for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast']){
  const id=channel+'Volume';
  $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
 }

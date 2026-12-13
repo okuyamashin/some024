@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=5'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=6'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','missile','smallBlast']){
+ for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -181,19 +181,68 @@ test('small explosions have a short decay, stereo position and distance attenuat
  assert(small.rate>big.rate&&small.level<big.level);
 });
 
-test('small blast plays once for a defeat or click, never for large or chain effects',()=>{
- const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),sounds=[],scheduled=[];
+test('small and ground blasts each sound once, with no repeats for secondary or airborne effects',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),sounds=[],ground=[],effects=[],scheduled=[];
  class Vec{
   constructor(x,y,z){Object.assign(this,{x,y,z});}
   applyMatrix4(m){this.x-=m.offset;return this;}
   length(){return Math.hypot(this.x,this.y,this.z);}
  }
- const state={V3:Vec,camera:{matrixWorldInverse:{offset:10}},engineAudio:{playSmallBlast:(...args)=>sounds.push(args)},
+ const state={V3:Vec,camera:{matrixWorldInverse:{offset:10}},engineAudio:{playSmallBlast:(...args)=>sounds.push(args),playGroundBlast:(...args)=>ground.push(args)},
+  heightAt:()=>3,weaponEffect:(...args)=>effects.push(args),
   explode(){},rand:()=>0,schedule:(delay,fn)=>scheduled.push(fn),opt:{shake:false}};
  vm.runInNewContext(host.slice(host.indexOf('function blast('),host.indexOf('const CLEAR=')),state);
  state.blast('small',7,4,0,1,'fire',[1,2,3]);
  state.blast('small',13,0,4,1.5,'fire');
+ state.blast('ground',13,4,0,1,'fire');
+ state.groundImpact(7,0,.6,'plasma');
  state.blast('large',0,0,0,1,'fire');state.blast('chain',0,0,0,1,'fire');
  for(const fn of scheduled)fn();
  assert.deepEqual(sounds,[[5,-3,1],[5,3,1.5]]);
+ assert.deepEqual(ground,[[5,3,1],[5,-3,.6]]);
+ assert.deepEqual(JSON.parse(JSON.stringify(effects)),[['explode',[7,4,0],.6,'plasma']]);
+ assert(host.includes('data-t="ground"'));assert(host.includes("Digit4:'ground'"));
+});
+
+test('ground blast has an independent level, shared mute gate and a longer tail than a small blast',async()=>{
+ const s=setup(),a=s.audio,play=()=>a.playGroundBlast(120,-45);
+ a.setLevel('groundBlast',.45);play();assert.equal(s.count(),0);
+ await a.setMuted(false);assert.equal(a.groundBlast.gain.value,.45);assert.equal(a.groundBlast.connected,a.master);
+ const before=s.sources.length;
+ a.update({paused:true});play();a.update({paused:false,hidden:true});play();
+ a.update({hidden:false});a.setLevel('master',0);play();
+ a.setLevel('master',.55);a.setLevel('groundBlast',0);play();
+ assert.equal(a.groundBlast.gain.value,0);assert.equal(a.smallBlast.gain.value,.8);
+ a.setLevel('groundBlast',.8);await a.setMuted(true);play();assert.equal(s.sources.length,before);
+ await a.setMuted(false);play();a.playGroundBlast(700,100);
+ const [near,far]=s.sources.slice(before);
+ assert(near.connected.gain.value>far.connected.gain.value);
+ assert(near.connected.connected.pan.value<0&&far.connected.connected.pan.value>0);
+ assert.equal(near.connected.connected.connected,a.groundBlast);
+ assert(a.groundBlastSounds.includes(near.buffer));assert(!near.loop);
+ for(const buffer of a.groundBlastSounds){
+  const data=buffer.getChannelData(0),rate=a.ctx.sampleRate;
+  assert(data.length>a.smallBlastSounds[0].getChannelData(0).length);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  const energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  const tail=energy(data.slice(.8*rate,rate));
+  assert(tail>.01&&tail<energy(data.slice(0,.2*rate))*.1);
+  assert(Math.abs(data[0])===0&&Math.abs(data.at(-1))<.001);
+ }
+});
+
+test('ground events stay distinct from near misses and midair missile explosions',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ const calls=[],pos={x:100,y:-1,z:20,addScaledVector(){},toArray(){return [this.x,this.y,this.z];},distanceTo(){return 0;}};
+ const missile=(y,age,target)=>({age,pos:{...pos,y},target,vel:{y:0},obj:{position:{copy(){}},lookAt(){}}});
+ const target={pos,dead:0,locked:1,obj:{userData:{yaw:{}}}},aircraft={pos:{...pos,y:40},hp:1};
+ const state={missileAmmo:6,MISSILE_MAX:6,missileT:1,opt:{auto:false,pal:'fire'},MISSILE_IGNITION_TIME:.35,
+  enemies:[aircraft],missiles:[missile(-1,0),missile(10,0,target),missile(40,0,aircraft)],scene:{remove(){}},tmpA:{copy(){return this;},add(){}},
+  player:{pos:{x:0,y:10,z:0}},heightAt:()=>0,weaponEffect(){},explode(){},
+  groundImpact:(...args)=>calls.push(['impact',...args]),blast:(kind)=>calls.push([kind]),
+  bossShots:[{x:0,y:10,z:0,vx:0,vy:0,vz:0,age:0},{x:100,y:-1,z:20,vx:0,vy:0,vz:0,age:0}]};
+ vm.runInNewContext(host.slice(host.indexOf('function updateBossShots('),host.indexOf('/* ---------- 対空砲陣地'))+
+  host.slice(host.indexOf('function updateMissiles('),host.indexOf('const lockV=')),state);
+ state.updateBossShots(.01);state.updateMissiles(.01);
+ assert.deepEqual(calls,[['impact',100,20,.5,'fire'],['ground'],['impact',100,20,.6,'fire']]);
 });
