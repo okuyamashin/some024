@@ -11,9 +11,9 @@ test('starts muted and does not create an audio context when adjusting volume or
  const s=setup();assert.equal(s.audio.muted,true);s.audio.setLevel('engine',.4);s.audio.setLevel('master',.2);s.audio.update({speed:300,paused:false,hidden:false});assert.equal(s.count(),0);assert.equal(s.sources.length,0);
 });
 test('only explicit unmute creates the engine once and opens the output gate',async()=>{
- const s=setup();await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,8);assert.equal(s.audio.gate.gain.value,1);assert.equal(s.audio.muted,false);
+ const s=setup();await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,9);assert.equal(s.audio.gate.gain.value,1);assert.equal(s.audio.muted,false);
  await s.audio.setMuted(true);assert.equal(s.audio.gate.gain.value,0);s.audio.update({speed:320});assert.equal(s.audio.gate.gain.value,0);
- await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,8);assert.equal(s.audio.gate.gain.value,1);
+ await s.audio.setMuted(false);assert.equal(s.count(),1);assert.equal(s.sources.length,9);assert.equal(s.audio.gate.gain.value,1);
 });
 test('pause and hidden gate engine audio without overriding the user mute setting',async()=>{
  const s=setup();await s.audio.setMuted(false);s.audio.update({paused:true});assert.equal(s.audio.gate.gain.value,0);s.audio.update({paused:false,hidden:true});assert.equal(s.audio.gate.gain.value,0);
@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=8'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=9'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast']){
+ for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -348,4 +348,56 @@ test('boss sequence builds to one long blast and follows the boss slider and sha
  const tail=energy(data.slice(2*rate,2.2*rate));
  assert(tail>.01&&tail<energy(data.slice(0,.2*rate))*.1);
  assert(Math.abs(data[0])===0&&Math.abs(data.at(-1))<.001);
+});
+
+test('nearby blast rumble fades with distance and age, including flak but excluding hits and gunfire',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ const blasts=[],weaponEvents=[],state={blasts,weaponEvents};
+ vm.runInNewContext(host.slice(host.indexOf('function nearbyBlastRumble('),host.indexOf('/* ---------- 描画データの組み立て')),state);
+ const at=(x,t=1)=>state.nearbyBlastRumble({x,y:0,z:0},t);
+ for(const kind of ['flash','hit','trace'])weaponEvents.push({kind,at:1,pos:[0,0,0]});
+ assert.equal(at(0),0);
+ weaponEvents.push({kind:'flak',at:1,pos:[0,0,0]});
+ assert.equal(at(25),.5);assert.equal(at(50),0);assert.equal(at(0,1.31),0);
+ blasts.push({x:0,y:0,z:0,t:1,s:1});
+ assert.equal(at(0),1);assert.equal(at(40),.5);assert.equal(at(80),0);
+ assert(at(40,1.15)<.5&&at(40,1.15)>0);assert.equal(at(0,1.31),0);
+ blasts.push({x:0,y:0,z:0,t:2,s:2});
+ assert(at(80,2)>0);
+});
+
+test('lingering explosion smoke rumbles near its edge, fading as it disperses',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),state={};
+ vm.runInNewContext(host.slice(host.indexOf('function smokeRumble('),host.indexOf('/* ---------- 描画データの組み立て')),state);
+ const p={x:100,y:0,z:0,blastSmoke:true};
+ const at=(x,opacity=.6)=>state.smokeRumble({x,y:0,z:0},p,12,opacity);
+ assert.equal(at(0),0);assert.equal(at(53),0);assert.equal(at(70.5),.5);
+ assert.equal(at(100),1);assert.equal(at(150),0);
+ assert(at(100,.12)>0&&at(100,.12)<1);assert.equal(at(100,.03),0);
+ p.blastSmoke=false;assert.equal(at(100),0);
+ assert(host.includes('rumble=Math.max(rumble,smokeRumble(player.pos,p,r,a))'));
+ assert(host.includes('engineAudio.setRumble(rumble)'));
+});
+
+test('one independent rumble loop follows proximity with fast attack, smooth release and no stale replay',async()=>{
+ const s=setup(),a=s.audio;
+ a.setLevel('rumble',.4);a.setRumble(1);assert.equal(s.count(),0);
+ await a.setMuted(false);
+ assert.equal(a.rumble.gain.value,.4);assert.equal(a.rumble.connected,a.master);
+ const source=a.rumbleSource,amp=a.rumbleGain.gain,samples=source.buffer.getChannelData(0);
+ assert(source.loop);assert.equal(source.connected,a.rumbleGain);assert.equal(a.rumbleGain.connected,a.rumble);
+ assert(samples.every(x=>Number.isFinite(x)&&Math.abs(x)<1));assert(samples.some(x=>Math.abs(x)>.15));
+ assert.equal(amp.value,0);
+ const count=s.sources.length;
+ a.setRumble(.25);const slow=source.playbackRate.value;
+ a.setRumble(2);assert.equal(amp.value,1);assert(source.playbackRate.value>slow);
+ const attack=amp.targets.at(-1).tau;
+ a.setRumble(0);assert.equal(amp.value,0);assert(amp.targets.at(-1).tau>attack);
+ a.setRumble(1);a.setLevel('rumble',0);assert.equal(a.rumble.gain.value,0);
+ assert.equal(a.wind.gain.value,.55);assert.equal(a.smallBlast.gain.value,.8);
+ a.setLevel('rumble',.7);a.update({paused:true});a.setRumble(.8);assert.equal(amp.value,0);
+ a.update({paused:false,hidden:true});a.setRumble(.8);assert.equal(amp.value,0);
+ a.update({hidden:false});a.setRumble(.8);assert.equal(amp.value,.8);
+ await a.setMuted(true);a.setRumble(.8);assert.equal(amp.value,0);
+ await a.setMuted(false);assert.equal(amp.value,0);assert.equal(s.sources.length,count);
 });

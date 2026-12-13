@@ -3,7 +3,7 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7};
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -58,7 +58,39 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.windPan=c.createStereoPanner();this.windPan.pan.value=0;
   this.windSource.connect(this.windHigh);this.windHigh.connect(this.windLow);this.windLow.connect(this.windAir);this.windAir.connect(this.windPan);
   this.windHigh.connect(this.windRumbleFilter);this.windRumbleFilter.connect(this.windRumble);this.windRumble.connect(this.windPan);this.windPan.connect(this.wind);this.windSource.start();
+  this.rumbleSource=c.createBufferSource();this.rumbleSource.buffer=this.createRumbleSound();this.rumbleSource.loop=true;
+  this.rumbleGain=c.createGain();this.rumbleGain.gain.value=0;this.rumbleTarget=0;
+  this.rumbleSource.connect(this.rumbleGain);this.rumbleGain.connect(this.rumble);this.rumbleSource.start();
   this.updateTone(true);
+ }
+ createRumbleSound(){
+  // 低い乱気流と、機体が不規則に震える中低域。音量ゼロから滑らかに出し入れする。
+  const rate=12000,length=4*rate,overlap=.08*rate,tau=2*Math.PI;
+  const buffer=this.ctx.createBuffer(1,length,rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),sub=pole(38),low=pole(135),mid=pole(330);
+  let subBass=0,bass=0,body=0;
+  for(let i=0;i<length+overlap;i++){
+   const t=i/rate,n=2*Math.random()-1;
+   subBass+=sub*(n-subBass);bass+=low*(n-bass);body+=mid*(n-body);
+   const flutter=.7+.22*Math.sin(tau*10.3*t+1.4*Math.sin(tau*1.7*t))+.13*Math.sin(tau*15.7*t);
+   const sample=.8*flutter*Math.tanh(4.8*(bass-subBass)+1.9*(body-bass));
+   if(i<length)data[i]=sample;
+   else{
+    // ループ境界のクリックを避けるため、末尾の続きを先頭に重ねる。
+    const j=i-length,mix=j/overlap;
+    data[j]=sample*(1-mix)+data[j]*mix;
+   }
+  }
+  return buffer;
+ }
+ setRumble(strength){
+  if(!this.ctx)return;
+  const level=this.gateTarget&&Number.isFinite(strength)?Math.max(0,Math.min(1,strength)):0;
+  if(level===this.rumbleTarget)return;
+  const t=this.ctx.currentTime;
+  this.rumbleGain.gain.setTargetAtTime(level,t,level>this.rumbleTarget ? .025 : .105);
+  this.rumbleSource.playbackRate.setTargetAtTime(.9+.22*level,t,.07);
+  this.rumbleTarget=level;
  }
  createGunSound(){
   const c=this.ctx,rate=c.sampleRate,buffer=c.createBuffer(1,Math.ceil(.22*rate),rate);
@@ -277,6 +309,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
  syncGate(){
   if(!this.ctx)return;const target=this.muted||this.paused||this.hidden?0:1;
   if(target===this.gateTarget)return;this.gateTarget=target;
+  if(!target)this.setRumble(0);
   this.gate.gain.setTargetAtTime(target,this.ctx.currentTime,target?.08:.015);
  }
  async setMuted(value){
