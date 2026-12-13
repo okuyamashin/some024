@@ -73,6 +73,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
   <div class="row"><label for="groundBlastVolume" data-en="Ground blast">地上爆破音</label><input id="groundBlastVolume" type="range" min="0" max="100" value="80"><output id="groundBlastVolumeV" for="groundBlastVolume">80%</output></div>
   <div class="row"><label for="largeBlastVolume" data-en="Large blast">大型機爆破音</label><input id="largeBlastVolume" type="range" min="0" max="100" value="80"><output id="largeBlastVolumeV" for="largeBlastVolume">80%</output></div>
+  <div class="row"><label for="bossBlastVolume" data-en="Boss blast">ボス機爆破音</label><input id="bossBlastVolume" type="range" min="0" max="100" value="80"><output id="bossBlastVolumeV" for="bossBlastVolume">80%</output></div>
  </section>
  <h2 data-en="View">視点</h2>
  <div class="seg" id="views">
@@ -142,7 +143,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=11"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=7"></script>
+<script src="kurobe-audio.js?v=8"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -908,10 +909,28 @@ function blast(type,x,y,z,s,pal,v=[0,0,0]){
     if(type==='large')playLargeBlastAt(bx,by,bz,size,true);
    });
   }
- }else{
-  for(let i=0;i<10;i++){const t=i/10*1.6+rand(0,.08),o=[rand(-18,18)*s,rand(-5,5)*s,rand(-9,9)*s];schedule(t,()=>explode(x+o[0],y+o[1],z+o[2],rand(.5,.9)*s,pal))}
-  schedule(1.85,()=>{explode(x,y,z,2.4*s,pal);if(opt.shake)shake=Math.max(shake,2.5*s)});
-  schedule(2.05,()=>{for(let i=0;i<4;i++){const a=i/4*Math.PI*2+rand(-.3,.3);explode(x+Math.cos(a)*16*s,y+Math.sin(a)*6*s,z+rand(-8,8),.8*s,pal)}});
+ }else if(type==='chain'){
+  // スロー再生やポーズでも、映像と同じ時刻・位置で音を鳴らす。
+  function bossBurst(bx,by,bz,size,stage,index=0){
+   explode(bx,by,bz,size,pal);
+   const relative=new V3(bx,by,bz).applyMatrix4(camera.matrixWorldInverse);
+   engineAudio.playBossBlast(relative.length(),relative.x,size,stage,index);
+  }
+  for(let i=0;i<10;i++){
+   const t=i/10*1.6+rand(0,.08);
+   const bx=x+rand(-18,18)*s,by=y+rand(-5,5)*s,bz=z+rand(-9,9)*s;
+   schedule(t,()=>bossBurst(bx,by,bz,rand(.5,.9)*s,'chain',i));
+  }
+  schedule(1.85,()=>{
+   bossBurst(x,y,z,2.4*s,'main');
+   if(opt.shake)shake=Math.max(shake,2.5*s);
+  });
+  schedule(2.05,()=>{
+   for(let i=0;i<4;i++){
+    const a=i/4*Math.PI*2+rand(-.3,.3);
+    bossBurst(x+Math.cos(a)*16*s,y+Math.sin(a)*6*s,z+rand(-8,8),.8*s,'after');
+   }
+  });
  }
 }
 
@@ -1442,7 +1461,7 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast']){
+for(const channel of ['master','engine','wind','gun','missile','smallBlast','groundBlast','largeBlast','bossBlast']){
  const id=channel+'Volume';
  $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';});
 }

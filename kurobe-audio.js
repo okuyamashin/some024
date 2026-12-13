@@ -3,7 +3,7 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8};
   this.speed=140;this.bank=0;this.turnRate=0;this.paused=false;this.hidden=false;this.voices=[];this.lastUpdate=-Infinity;this.gateTarget=null;this.error='';
  }
  create(){
@@ -15,6 +15,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   for(const name of Object.keys(this.levels))if(name!=='master')this[name].connect(this.master);
   this.largeBlastSounds=Array.from({length:2},()=>this.createLargeBlastSound());
+  this.bossBlastSounds=[this.createBossBlastSound()];
   this.smallBlastSounds=Array.from({length:3},()=>this.createSmallBlastSound());
   this.groundBlastSounds=Array.from({length:2},()=>this.createGroundBlastSound());
   this.missileSounds={release:this.createMissileSound('release'),ignition:this.createMissileSound('ignition')};
@@ -181,6 +182,37 @@ window.FlightEngineAudio=class FlightEngineAudio{
    data[i]=.95*fade*Math.tanh(punch+tear+roar);
   }
   return buffer;
+ }
+ createBossBlastSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=2.85,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),noiseScale=Math.sqrt(rate/48000);
+  const sub=pole(30),low=pole(195),mid=pole(850),high=pole(3800);
+  let subBass=0,bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   subBass+=sub*(n-subBass);bass+=low*(n-bass);
+   body+=mid*(n-body);air+=high*(n-air);
+   // 主爆発の低い衝撃に中低域も重ね、小さなスピーカーでも厚みを残す。
+   const shock=(1.1*Math.sin(tau*55*t)+.7*Math.sin(tau*124*t)+.34*Math.sin(tau*207*t))*Math.exp(-t/.128);
+   const crack=4.3*(air-body)*Math.exp(-t/.067);
+   // 破裂音が引いた後にもう一度膨らみ、低い帯域ほどゆっくり消える。
+   const swell=1+.28*Math.sin(tau*2.1*t)+.13*Math.sin(tau*5.6*t);
+   const roar=6.2*(body-bass)*Math.exp(-t/.36)+9.6*(bass-subBass)*swell*Math.exp(-t/.68);
+   const fade=Math.min(1,t/.0015,(duration-t)/.16);
+   data[i]=.95*fade*Math.tanh(shock+crack+roar);
+  }
+  return buffer;
+ }
+ playBossBlast(distance,right,size,stage,index=0){
+  if(!this.canPlayEffect()||!this.levels.bossBlast)return;
+  if(stage==='main'){
+   this.playBlast(this.bossBlastSounds,this.bossBlast,distance,right,size);
+  }else{
+   // 連鎖は徐々に強くする。最後の4発は同時なので主爆発を覆わないよう抑える。
+   const level=stage==='chain' ? .39+.027*index : .2;
+   this.playBlast(this.smallBlastSounds,this.bossBlast,distance,right,size,level);
+  }
  }
  playSmallBlast(distance,right,size=1){
   if(!this.canPlayEffect()||!this.levels.smallBlast)return;
