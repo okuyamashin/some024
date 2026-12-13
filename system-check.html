@@ -84,6 +84,7 @@ button:disabled{opacity:.35;cursor:default}
   <button id="manualSend" type="submit">Send</button>
   <button id="manualOk" type="button" hidden>OK</button>
   <button id="manualRetreat" type="button" class="alt" hidden>Retreat</button>
+  <button id="manualTalk" type="button" hidden>🎤 Talk</button>
  </form>
  <section id="report"></section>
 </main>
@@ -152,11 +153,18 @@ async function speak(text,cls='say'){
  await voicesReady();
  return new Promise(r=>{speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.95;const v=pickVoice();if(v)u.voice=v;
-  light('speak');u.onend=u.onerror=()=>{light('');r();};speechSynthesis.speak(u);});
+  // Android の Chrome では onend が来ないことがあるので、文の長さから見積もった時間で打ち切る
+  let ended=false;const end=()=>{if(ended)return;ended=true;clearTimeout(guard);light('');r();};
+  const guard=setTimeout(end,2500+text.length*90);
+  light('speak');u.onend=u.onerror=end;speechSynthesis.speak(u);});
 }
 
 // ---- 音声認識：1回聞き取り、候補の文をすべて返す ----
-function listenOnce(){
+// スマホ（特に Android の Chrome）はページがマイクを開いたままだと音声認識が聞き取れないので、
+// 聞く前にメーター用のマイクを閉じる。読み上げの残響を拾わないよう少し間も空ける。
+async function listenOnce(){
+ if(stream)closeMic();
+ await wait(250);
  return new Promise(r=>{
   const rec=new Recognition();rec.lang='en-US';rec.interimResults=false;rec.continuous=false;rec.maxAlternatives=3;
   let alts=[],error=null;
@@ -200,27 +208,43 @@ function manual(kind){
   const typed=kind==='name'||kind==='yesno';
   f.hidden=false;inp.hidden=!typed;$('manualSend').hidden=!typed;
   $('manualOk').hidden=!(kind==='ok'||kind==='choice');$('manualRetreat').hidden=!(kind==='choice'||kind==='retreat');
+  $('manualTalk').hidden=!Recognition;
   inp.value='';inp.placeholder=kind==='name'?'Type your code name':'yes / no';if(typed)inp.focus();
-  const finish=v=>{f.hidden=true;f.onsubmit=e=>e.preventDefault();$('manualOk').onclick=$('manualRetreat').onclick=null;print('Input: “'+v+'”','heard');r(v);};
+  const finish=v=>{f.hidden=true;f.onsubmit=e=>e.preventDefault();$('manualOk').onclick=$('manualRetreat').onclick=$('manualTalk').onclick=null;if(v!==TALK)print('Input: “'+v+'”','heard');r(v);};
   f.onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(v)finish(v);};
-  $('manualOk').onclick=()=>finish('ok');$('manualRetreat').onclick=()=>finish('retreat');
+  $('manualOk').onclick=()=>finish('ok');$('manualRetreat').onclick=()=>finish('retreat');$('manualTalk').onclick=()=>finish(TALK);
  });
 }
 
 // 質問を読み上げ、parse が値を返すまで最大3回聞く。だめなら手入力（ボタン）。
 let voiceBroken=false;
+const TALK='\u0000talk';
+// 1回聞いて読み取る。エラーは内容を画面に出す（スマホで原因を見るため）。
+async function hearAndParse(parse){
+ const r=await listenOnce();
+ if(r.heard)print('Heard: “'+r.heard+'”','heard');
+ for(const a of r.alts){const v=parse(a);if(v!==null)return {v};}
+ const msg={'not-allowed':'Voice recognition was blocked (permission).','service-not-allowed':'Voice recognition is not allowed here.','network':'Voice recognition needs an internet connection.',
+  'audio-capture':'The microphone is busy or missing.','no-speech':'No voice heard.','aborted':'Listening was interrupted.','language-not-supported':'English recognition is not available.'}[r.error];
+ if(r.error)print('✖ '+(msg||'Recognition error')+' ['+r.error+']','bad');
+ else if(!r.heard)print('✖ Nothing recognized.','bad');
+ return {fatal:['not-allowed','service-not-allowed','network','language-not-supported'].includes(r.error)};
+}
 async function ask(prompt,retry,parse,kind,cls){
  await speak(prompt,cls);
  for(let i=0;i<MAX_TRIES&&Recognition&&!voiceBroken;i++){
-  const r=await listenOnce();
-  if(r.heard)print('Heard: “'+r.heard+'”','heard');
-  for(const a of r.alts){const v=parse(a);if(v!==null)return v;}
-  if(r.error==='not-allowed'||r.error==='service-not-allowed'){print('✖ Voice recognition was blocked. Use the buttons instead.','bad');voiceBroken=true;break;}
-  if(r.error==='network'){print('✖ Voice recognition needs an internet connection. Use the buttons instead.','bad');voiceBroken=true;break;}
+  const h=await hearAndParse(parse);
+  if('v' in h)return h.v;
+  if(h.fatal){voiceBroken=true;print('Use the buttons, or tap 🎤 Talk to try your voice again.','bad');break;}
   if(i<MAX_TRIES-1)await speak(retry);
  }
  if(!Recognition&&!voiceBroken){print('Voice recognition is not available in this browser. Use the buttons instead.','bad');voiceBroken=true;}
- for(;;){const v=parse(await manual(kind));if(v!==null)return v;print('Please try again.','bad');}
+ // ボタン・文字入力。🎤 Talk を押せば、タップの直後にもう一度声で聞く
+ for(;;){
+  const m=await manual(kind);
+  if(m===TALK){const h=await hearAndParse(parse);if('v' in h)return h.v;continue;}
+  const v=parse(m);if(v!==null)return v;print('Please try again.','bad');
+ }
 }
 
 // ---- 敵の表示（絵は assets/enemies/<id>.png があれば出す） ----
