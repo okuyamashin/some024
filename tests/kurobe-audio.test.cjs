@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=14'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=15'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','groundGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+ for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -640,13 +640,51 @@ test('ground cannon shots have separate volume, stereo position and softer highs
  }
 });
 
-test('host links ground cannon audio only to the light ground flash',()=>{
+test('heavy ground shots have an independent level, spatial filtering and a longer low tail',async()=>{
+ const s=setup(),a=s.audio;
+ a.playHeavyGun(90,0);assert.equal(s.count(),0);
+ await a.setMuted(false);const before=s.sources.length;
+ assert.equal(a.heavyGun.gain.value,.75);assert.equal(a.heavyGun.connected,a.master);
+ a.update({paused:true});a.playHeavyGun(90,0);
+ a.update({paused:false,hidden:true});a.playHeavyGun(90,0);
+ a.update({hidden:false});a.setLevel('master',0);a.playHeavyGun(90,0);
+ a.setLevel('master',.55);a.setLevel('heavyGun',0);a.playHeavyGun(90,0);
+ assert.equal(a.groundGun.gain.value,.7);
+ a.setLevel('heavyGun',.4);a.setLevel('groundGun',0);await a.setMuted(true);a.playHeavyGun(90,0);
+ assert.equal(s.sources.length,before);
+ await a.setMuted(false);a.playHeavyGun(100,50);a.playHeavyGun(1500,-750);
+ assert.equal(a.heavyGun.gain.value,.4);assert.equal(s.sources.length,before+2);
+ const [near,far]=s.sources.slice(before);
+ for(const shot of [near,far]){
+  assert(a.heavyGunSounds.includes(shot.buffer));assert(!shot.loop);
+  assert.equal(shot.connected.type,'lowpass');
+  assert.equal(shot.connected.connected.connected.connected,a.heavyGun);
+ }
+ assert(near.connected.frequency.value>far.connected.frequency.value);
+ assert(near.connected.connected.gain.value>far.connected.connected.gain.value);
+ assert(near.connected.connected.connected.pan.value>0&&far.connected.connected.connected.pan.value<0);
+ for(const buffer of a.heavyGunSounds){
+  const data=buffer.getChannelData(0),energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  assert(buffer.duration>a.groundGunSounds[0].duration&&buffer.duration<a.groundBlastSounds[0].duration);
+  const start=energy(data.slice(0,800)),tail=energy(data.slice(1600,2400));
+  assert(start>tail&&tail>1&&energy(data.slice(-800))<tail*.01);
+ }
+});
+
+test('host plays each ground sound once at its corresponding flash',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
  const aa=host.slice(host.indexOf('function updateAA('),host.indexOf('const msBody='));
+ const start=aa.indexOf("add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.15");
+ const heavy=aa.slice(start,aa.indexOf('if(opt.layers.smoke)',start));
  const light=aa.slice(aa.indexOf("add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.05"),aa.indexOf('a.burst++;'));
+ assert.equal(aa.match(/engineAudio\.playHeavyGun\(/g).length,1);
  assert.equal(aa.match(/engineAudio\.playGroundGun\(/g).length,1);
  const events=[],matrixWorldInverse={};
  const muz={x:7,y:4,z:0,clone(){return {applyMatrix4(m){assert.equal(m,matrixWorldInverse);return {x:-3,length:()=>5};}};}};
- vm.runInNewContext(light,{muz,camera:{matrixWorldInverse},add:p=>events.push(p.kind),engineAudio:{playGroundGun:(...args)=>events.push(args)}});
- assert.deepEqual(events,['flash',[5,-3]]);
+ for(const [snippet,method] of [[light,'playGroundGun'],[heavy,'playHeavyGun']]){
+  events.length=0;
+  vm.runInNewContext(snippet,{muz,camera:{matrixWorldInverse},add:p=>events.push(p.kind),engineAudio:{[method]:(...args)=>events.push(args)}});
+  assert.deepEqual(events,['flash',[5,-3]]);
+ }
 });

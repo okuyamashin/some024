@@ -72,6 +72,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
   <div class="row"><label for="windVolume" data-en="Wind">風切り音</label><input id="windVolume" type="range" min="0" max="100" value="55"><output id="windVolumeV" for="windVolume">55%</output></div>
   <div class="row"><label for="gunVolume" data-en="Machine gun">機銃音</label><input id="gunVolume" type="range" min="0" max="100" value="65"><output id="gunVolumeV" for="gunVolume">65%</output></div>
   <div class="row"><label for="groundGunVolume" data-en="Ground cannon">地上機関砲音</label><input id="groundGunVolume" type="range" min="0" max="100" value="70"><output id="groundGunVolumeV" for="groundGunVolume">70%</output></div>
+  <div class="row"><label for="heavyGunVolume" data-en="Heavy AA fire">地上高射砲音</label><input id="heavyGunVolume" type="range" min="0" max="100" value="75"><output id="heavyGunVolumeV" for="heavyGunVolume">75%</output></div>
   <div class="row"><label for="hitVolume" data-en="Aircraft hit">命中音</label><input id="hitVolume" type="range" min="0" max="100" value="65"><output id="hitVolumeV" for="hitVolume">65%</output></div>
   <div class="row"><label for="missileVolume" data-en="Missile launch">ミサイル発射音</label><input id="missileVolume" type="range" min="0" max="100" value="70"><output id="missileVolumeV" for="missileVolume">70%</output></div>
   <div class="row"><label for="smallBlastVolume" data-en="Small blast">小型機爆破音</label><input id="smallBlastVolume" type="range" min="0" max="100" value="80"><output id="smallBlastVolumeV" for="smallBlastVolume">80%</output></div>
@@ -154,7 +155,7 @@ header p{margin:0;color:var(--dim);font-size:12px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="flight-link.js?v=12"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="kurobe-audio.js?v=14"></script>
+<script src="kurobe-audio.js?v=15"></script>
 <script src="lang.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1116,6 +1117,8 @@ function updateAA(dt){
    const v=tgt.sub(muz).normalize().multiplyScalar(spd);
    aaRounds.push(trackProjectile('aa',{x:muz.x,y:muz.y,z:muz.z,vx:v.x,vy:v.y,vz:v.z,age:0,fuse:fd/spd,heavy:1}));
    add({kind:'flash',x:muz.x,y:muz.y,z:muz.z,life:.15,size:10,pal:'fire'});
+   const relative=muz.clone().applyMatrix4(camera.matrixWorldInverse);
+   engineAudio.playHeavyGun(relative.length(),relative.x);
    if(opt.layers.smoke)for(let k=0;k<3;k++)add({kind:'smoke',x:muz.x,y:muz.y,z:muz.z,vx:dir.x*rand(5,12),vy:dir.y*rand(5,12),vz:dir.z*rand(5,12),drag:1.5,life:rand(1.5,2.5),r0:1,r1:rand(3,5),rot:rand(0,7),vr:0,tile:Math.random()*4|0,peak:.45});
    a.cd=rand(1.6,2.8);
   }else{// 機関砲：6〜10発の連射、少しばらつかせる
@@ -1529,7 +1532,7 @@ $('muteBtn').addEventListener('click',async()=>{
  const button=$('muteBtn');button.disabled=true;
  try{engineAudio.update({speed:opt.speed,bank:player.bank,turnRate:player.yaw,paused,hidden:document.hidden});await engineAudio.setMuted(!engineAudio.muted);}catch(error){console.warn('Engine audio: '+error.message);}finally{button.disabled=false;refreshAudioUI();}
 });
-for(const channel of ['master','engine','wind','gun','groundGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
  const id=channel+'Volume';
  $(id).addEventListener('input',e=>{engineAudio.setLevel(channel,+e.target.value/100);$(id+'V').textContent=e.target.value+'%';refreshFlybyPreview();});
 }

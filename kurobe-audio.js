@@ -3,7 +3,7 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,heavyGun:.75,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
   this.flybys=new Map();this.flybyPreview=null;
   this.flybyTypes={
    small:{channel:'smallFlyby',range:300,limit:4,falloff:75,shift:.32,speed:190,offset:18,side:1,
@@ -31,6 +31,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   // ミュート解除時に数種類だけ合成し、連射中はバッファを再利用する。
   this.gunSounds=Array.from({length:6},()=>this.createGunSound());
   this.groundGunSounds=Array.from({length:5},()=>this.createGroundGunSound());
+  this.heavyGunSounds=Array.from({length:3},()=>this.createHeavyGunSound());
   this.hitSounds=Array.from({length:4},()=>this.createHitSound());
   this.lastHitAt=new WeakMap();
   this.lastGunSound=0;
@@ -261,6 +262,26 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createHeavyGunSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=.85,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),noiseScale=Math.sqrt(rate/48000);
+  const low=pole(40),mid=pole(215),high=pole(850),edge=pole(3100);
+  const bodyHz=65+Math.random()*9,echoAt=.09+.03*Math.random();
+  let sub=0,bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   sub+=low*(n-sub);bass+=mid*(n-bass);body+=high*(n-body);air+=edge*(n-air);
+   // 鋭い立ち上がりのあとに低い衝撃と、谷に響く中低音を残す。
+   const thud=(.89*Math.sin(tau*bodyHz*t)+.44*Math.sin(tau*151*t))*Math.exp(-t/.063);
+   const crack=3.4*(air-body)*Math.exp(-t/.017);
+   const u=t-echoAt,echo=u<0?0:.5*(1-Math.exp(-u/.009))*Math.exp(-u/.14);
+   const boom=6*(bass-sub)*(Math.exp(-t/.16)+echo)+4*(body-bass)*(Math.exp(-t/.068)+.5*echo);
+   const fade=Math.min(1,t/.0008,(duration-t)/.04);
+   data[i]=.94*fade*Math.tanh(thud+crack+boom);
+  }
+  return buffer;
+ }
  createHitSound(){
   const c=this.ctx,rate=c.sampleRate,duration=.15,tau=2*Math.PI;
   const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
@@ -438,6 +459,11 @@ window.FlightEngineAudio=class FlightEngineAudio{
   if(!this.canPlayEffect()||!this.levels.groundGun)return;
   const near=1/Math.hypot(1,distance/420);
   this.playSpatialSound(this.groundGunSounds,this.groundGun,distance,right,1,near,900+3500*near*near);
+ }
+ playHeavyGun(distance,right){
+  if(!this.canPlayEffect()||!this.levels.heavyGun)return;
+  const near=1/Math.hypot(1,distance/850);
+  this.playSpatialSound(this.heavyGunSounds,this.heavyGun,distance,right,1,near,700+2700*near*near);
  }
  playSpatialSound(sounds,output,distance,right,pitch,volume,cutoff=0){
   const c=this.ctx,source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();
