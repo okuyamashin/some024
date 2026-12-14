@@ -3,7 +3,7 @@
 window.FlightEngineAudio=class FlightEngineAudio{
  constructor({Audio=window.AudioContext||window.webkitAudioContext}={}){
   this.Audio=Audio;this.ctx=null;this.muted=true;
-  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,heavyGun:.75,flak:.75,nearMiss:.7,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
+  this.levels={master:.55,engine:.7,wind:.55,gun:.65,groundGun:.7,heavyGun:.75,flak:.75,bossGun:.75,nearMiss:.7,hit:.65,missile:.7,smallBlast:.8,groundBlast:.8,largeBlast:.8,bossBlast:.8,rumble:.7,smallFlyby:.75,largeFlyby:.75,bossFlyby:.75};
   this.nearMissTracks=null;this.nearMissSide=-1;this.nearMissRange=25;
   this.flybys=new Map();this.flybyPreview=null;
   this.flybyTypes={
@@ -33,6 +33,7 @@ window.FlightEngineAudio=class FlightEngineAudio{
   this.gunSounds=Array.from({length:6},()=>this.createGunSound());
   this.groundGunSounds=Array.from({length:5},()=>this.createGroundGunSound());
   this.heavyGunSounds=Array.from({length:3},()=>this.createHeavyGunSound());
+  this.bossGunSounds=Array.from({length:3},()=>this.createBossGunSound());
   this.flakSounds=Array.from({length:4},()=>this.createFlakSound());
   this.nearMissSounds=Array.from({length:4},()=>this.createNearMissSound());
   this.hitSounds=Array.from({length:4},()=>this.createHitSound());
@@ -285,6 +286,27 @@ window.FlightEngineAudio=class FlightEngineAudio{
   }
   return buffer;
  }
+ createBossGunSound(){
+  const c=this.ctx,rate=c.sampleRate,duration=1.15,tau=2*Math.PI;
+  const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
+  const pole=hz=>1-Math.exp(-tau*hz/rate),noiseScale=Math.sqrt(rate/48000);
+  const low=pole(34),mid=pole(185),high=pole(720),edge=pole(3300);
+  const bodyHz=49+Math.random()*6,clankAt=.045+.012*Math.random();
+  let sub=0,bass=0,body=0,air=0;
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,n=(Math.random()*2-1)*noiseScale;
+   sub+=low*(n-sub);bass+=mid*(n-bass);body+=high*(n-body);air+=edge*(n-air);
+   // 深い一撃に少し遅れて金属が響き、次の一発までに低い余韻だけが残る。
+   const thud=(1.1*Math.sin(tau*bodyHz*t)+.58*Math.sin(tau*116*t)+.32*Math.sin(tau*194*t))*Math.exp(-t/.084);
+   const crack=3.8*(air-body)*Math.exp(-t/.019);
+   const u=t-clankAt;
+   const clank=u<0?0:(.3*Math.sin(tau*262*u)+.17*Math.sin(tau*437*u)+1.8*(air-body))*(1-Math.exp(-u/.002))*Math.exp(-u/.047);
+   const roar=5.3*(body-bass)*Math.exp(-t/.098)+8.2*(bass-sub)*Math.exp(-t/.235);
+   const fade=Math.min(1,t/.0009,(duration-t)/.07);
+   data[i]=.94*fade*Math.tanh(thud+crack+clank+roar);
+  }
+  return buffer;
+ }
  createFlakSound(){
   const c=this.ctx,rate=c.sampleRate,duration=.36,tau=2*Math.PI;
   const buffer=c.createBuffer(1,Math.ceil(duration*rate),rate),data=buffer.getChannelData(0);
@@ -503,6 +525,11 @@ window.FlightEngineAudio=class FlightEngineAudio{
   if(!this.canPlayEffect()||!this.levels.heavyGun)return;
   const near=1/Math.hypot(1,distance/850);
   this.playSpatialSound(this.heavyGunSounds,this.heavyGun,distance,right,1,near,700+2700*near*near);
+ }
+ playBossGun(distance,right){
+  if(!this.canPlayEffect()||!this.levels.bossGun)return;
+  const near=1/Math.hypot(1,distance/700);
+  this.playSpatialSound(this.bossGunSounds,this.bossGun,distance,right,1,near,650+2950*near*near);
  }
  playFlak(distance,right){
   if(!this.canPlayEffect()||!this.levels.flak)return;

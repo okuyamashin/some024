@@ -26,11 +26,11 @@ test('speed increases rotor and shaft frequencies; master and engine volumes rem
 });
 test('host shows sound controls below explosion settings, client never loads sound code',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8'),client=fs.readFileSync(path.join(__dirname,'../kurobe-sensor.html'),'utf8');
- assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=17'));
+ assert(host.indexOf('id="audioControls"')>host.indexOf('爆発の設定</summary>'));assert(host.includes('id="muteBtn" type="button" aria-pressed="true"'));assert(host.includes('kurobe-audio.js?v=18'));
  const controls={},changes=[];
  const $=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
  vm.runInNewContext(host.slice(host.indexOf("for(const channel of ['master'"),host.indexOf("document.addEventListener('visibilitychange'")),{$,refreshFlybyPreview(){},engineAudio:{setLevel:(...args)=>changes.push(args)}});
- for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','flak','nearMiss','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
+ for(const channel of ['master','engine','wind','gun','groundGun','heavyGun','flak','bossGun','nearMiss','hit','missile','smallBlast','groundBlast','largeBlast','bossBlast','rumble','smallFlyby','largeFlyby','bossFlyby']){
   const id=channel+'Volume';assert(host.includes('id="'+id+'"'));assert(host.includes('id="'+id+'V"'));
   $(id).input({target:{value:'32'}});assert.deepEqual(changes.at(-1),[channel,.32]);assert.equal($(id+'V').textContent,'32%');
  }
@@ -730,6 +730,59 @@ test('heavy ground shots have an independent level, spatial filtering and a long
   const start=energy(data.slice(0,800)),tail=energy(data.slice(1600,2400));
   assert(start>tail&&tail>1&&energy(data.slice(-800))<tail*.01);
  }
+});
+
+test('boss cannon is spatial, with a separate level and a longer tail than ground fire',async()=>{
+ const s=setup(),a=s.audio;
+ a.playBossGun(300,0);assert.equal(s.count(),0);
+ await a.setMuted(false);const before=s.sources.length;
+ assert.equal(a.bossGun.gain.value,.75);assert.equal(a.bossGun.connected,a.master);
+ a.update({paused:true});a.playBossGun(300,0);
+ a.update({paused:false,hidden:true});a.playBossGun(300,0);
+ a.update({hidden:false});a.setLevel('master',0);a.playBossGun(300,0);
+ a.setLevel('master',.55);a.setLevel('bossGun',0);a.playBossGun(300,0);
+ assert.equal(a.bossBlast.gain.value,.8);assert.equal(a.nearMiss.gain.value,.7);
+ await a.setMuted(true);a.setLevel('bossGun',.4);a.playBossGun(300,0);
+ assert.equal(s.sources.length,before);
+ await a.setMuted(false);a.setLevel('bossBlast',0);a.setLevel('nearMiss',0);a.setLevel('heavyGun',0);
+ a.playBossGun(250,-100);a.playBossGun(950,400);
+ assert.equal(a.bossGun.gain.value,.4);assert.equal(s.sources.length,before+2);
+ const [near,far]=s.sources.slice(before);
+ for(const shot of [near,far]){
+  assert(a.bossGunSounds.includes(shot.buffer));assert(!shot.loop);
+  const filter=shot.connected;assert.equal(filter.type,'lowpass');
+  assert.equal(filter.connected.connected.connected,a.bossGun);
+ }
+ assert(near.connected.frequency.value>far.connected.frequency.value);
+ assert(near.connected.connected.gain.value>far.connected.connected.gain.value);
+ assert(near.connected.connected.connected.pan.value<0&&far.connected.connected.connected.pan.value>0);
+ for(const buffer of a.bossGunSounds){
+  const data=buffer.getChannelData(0),energy=xs=>xs.reduce((sum,x)=>sum+x*x,0);
+  assert(buffer.duration>a.heavyGunSounds[0].duration&&buffer.duration<a.bossBlastSounds[0].duration);
+  assert(data.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  const start=energy(data.slice(0,800)),tail=energy(data.slice(3200,4000));
+  assert(start>tail&&tail>1&&energy(data.slice(-800))<tail*.02);
+ }
+});
+
+test('boss flash plays one positional sound and preview plays it without spawning effects',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../kurobe3d.html'),'utf8');
+ const fx=host.slice(host.indexOf('function bossFx('),host.indexOf('function updateBossShots('));
+ const start=fx.indexOf("add({kind:'flash',x:m.x");
+ const events=[],matrixWorldInverse={};
+ const engineAudio={playBossGun:(...args)=>events.push(args),levels:{bossGun:.75,master:.55}};
+ const m={x:1,y:2,z:3,clone(){return {applyMatrix4(matrix){assert.equal(matrix,matrixWorldInverse);return {x:-60,length:()=>320};}};}};
+ vm.runInNewContext(fx.slice(start,fx.indexOf('if(opt.layers.smoke)',start)),
+  {engineAudio,m,camera:{matrixWorldInverse},add:p=>events.push(p.kind)});
+ assert.deepEqual(events,['flash',[320,-60]]);
+ const controls={},$=id=>controls[id]??={addEventListener(type,handler){this[type]=handler;}};
+ const ui={engineAudio,$,paused:false,document:{hidden:false}};
+ vm.runInNewContext(host.slice(host.indexOf('function refreshFlybyPreview('),host.indexOf('function refreshAudioUI(')),ui);
+ const button=$('bossGunPreview');
+ engineAudio.muted=true;ui.refreshFlybyPreview();assert(button.disabled);
+ engineAudio.muted=false;ui.refreshFlybyPreview();assert(!button.disabled);
+ button.click();assert.deepEqual(events,['flash',[320,-60],[300,0]]);
+ engineAudio.levels.bossGun=0;ui.refreshFlybyPreview();assert(button.disabled);
 });
 
 test('flak is a short spatial burst independent of ground fire and lingering rumble',async()=>{
