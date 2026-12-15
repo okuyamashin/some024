@@ -73,6 +73,10 @@ $('#chart').onclick=()=>{goal=1;speed=2;t=Math.max(t,.65);playing=true}
 $('#sphere').onclick=()=>{t=angle=tilt=0;goal=speed=1;playing=true}
 canvas.onpointerdown=e=>{if(t<.65){canvas.setPointerCapture(e.pointerId);playing=false;goal=1;draw()}}
 canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){angle+=e.movementX*.009;tilt=Math.max(-.8,Math.min(.5,tilt+e.movementY*.006));draw()}}
-$('#save').onclick=()=>{let a=document.createElement('a');a.href=canvas.toDataURL();a.download='astra.png';a.click()}
+$('#save').onclick=()=>{
+ // 縦長の画面では、天球の中心を軸に上下を切って正方形にする
+ let W=canvas.width,H=canvas.height,src=canvas
+ if(H>W){let k=W/w,top=Math.round(Math.min(Math.max(y*k-W/2,0),H-W));src=document.createElement('canvas');src.width=src.height=W;src.getContext('2d').drawImage(canvas,0,top,W,W,0,0,W,W)}
+ let a=document.createElement('a');a.href=src.toDataURL();a.download='astra.png';a.click()}
 </script><script src="catalog.js"></script><script src="dome.js"></script><script>onresize=resize;resize();requestAnimationFrame(frame)
 </script></html>
