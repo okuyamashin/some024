@@ -22,16 +22,17 @@
 @media(max-width:950px){main{top:12%;left:5%}h1{font-size:21px;margin:6px 0}main small,aside small{display:none}aside{top:74%;transform:none;width:92%}section{display:grid;grid-template-columns:repeat(5,1fr);margin:0;gap:4px}section div{flex-wrap:wrap;justify-content:center;font-size:11px;padding:3px}section i{width:20px;font-size:15px}span{width:100%;text-align:center}button{padding:8px 11px;font-size:12px}footer{gap:7px;bottom:2%}strong{font-size:17px}p{margin:5px 0}}
 @media(max-height:630px){aside,main{display:none}}
 </style>
-<canvas></canvas><header><strong><b>✧</b> ASTRA</strong><button id="save">↓　画像を保存</button></header>
+<canvas></canvas><header><strong><b>✧</b> ASTRA</strong><nav><button id="copy">⧉　位置をコピー</button><button id="save">↓　画像を保存</button></nav></header>
 <main><small>CELESTIAL MAP</small><h1>天球の軌跡</h1><p id="date"></p><p id="hint">ドラッグで天球を回転</p></main>
 <aside><small>天体位置</small><section></section></aside>
 <footer><button id="play" aria-label="再生・一時停止">Ⅱ</button><input aria-label="進行度" type=range min=0 max=1000 value=0><nav><button id="sphere">3D ツアー</button><button id="chart">2D 星図</button></nav></footer>
 <script src="astro.js"></script><script>
 const $=s=>document.querySelector(s),canvas=$('canvas'),c=canvas.getContext('2d'),tau=2*Math.PI,D=tau/360,now=new Date(),gold='#ffda98',ice='#abdfff',signs='♈♉♊♋♌♍♎♏♐♑♒♓',names='牡羊 牡牛 双子 蟹 獅子 乙女 天秤 蠍 射手 山羊 水瓶 魚'.split(' ')
 $('#date').textContent=now.toISOString().slice(0,16).replace('T','  ')+' UTC'
-const bodies='Sun Moon Mercury Venus Mars Jupiter Saturn Uranus Neptune Pluto'.split(' ').map((name,i)=>{
+const copyRows=[],bodies='Sun Moon Mercury Venus Mars Jupiter Saturn Uranus Neptune Pluto'.split(' ').map((name,i)=>{
  let {elon:l,elat:b}=Astronomy.Ecliptic(Astronomy.GeoVector(name,now,true)),symbol='☉☽☿♀♂♃♄♅♆♇'[i],color=[gold,'#eff6ff',ice,'#ffaeca','#ff967c','#ffd09c','#ecc99e','#74ebdc','#80a5ff','#daaeff'][i]
  $('section').innerHTML+='<div><i style="color:'+color+'">'+symbol+'</i>'+'太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星'.split(' ')[i]+'<span>'+names[Math.floor(l/30)]+' '+Math.floor(l%30)+'°'+String(Math.floor(l%1*60)).padStart(2,'0')+'′</span></div>'
+ copyRows.push(symbol+' '+'太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星'.split(' ')[i]+'　'+names[Math.floor(l/30)]+'座 '+Math.floor(l%30)+'°'+String(Math.floor(l%1*60)).padStart(2,'0')+'′')
  return {a:l*D,b:b*D,color,symbol}
 })
 let seed=451,rand=()=> (seed=seed*16807%2147483647)/2147483647
@@ -91,6 +92,10 @@ $('#chart').onclick=()=>{goal=1;speed=2;t=Math.max(t,.65);playing=true}
 $('#sphere').onclick=()=>{t=angle=tilt=0;goal=speed=1;playing=true}
 canvas.onpointerdown=e=>{if(t<.65){canvas.setPointerCapture(e.pointerId);playing=false;goal=1;draw()}}
 canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){angle+=e.movementX*.009;tilt=Math.max(-.8,Math.min(.5,tilt+e.movementY*.006));draw()}}
+$('#copy').onclick=async()=>{
+ const text=['ASTRA 天体位置（'+$('#date').textContent.replace(/\s+/,' ')+'）',...copyRows,'https://okuyamashin.github.io/some024/astra-ii/'].join('\n'),b=$('#copy')
+ try{await navigator.clipboard.writeText(text)}catch{let a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();document.execCommand('copy');a.remove()}
+ b.textContent='✓　コピーしました';clearTimeout(b.t);b.t=setTimeout(()=>b.textContent='⧉　位置をコピー',1600)}
 $('#save').onclick=()=>{
  // 縦長の画面では、天球の中心を軸に上下を切って正方形にする
  let W=canvas.width,H=canvas.height,src=canvas
