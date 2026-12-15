@@ -14,10 +14,11 @@
 | GUNSHIP - KUROBE | 国土地理院の標高データと航空写真で作った実在の黒部峡谷を、谷底と高い所を巡回して飛ぶ3Dデモ | [kurobe3d.html](https://okuyamashin.github.io/some024/kurobe3d.html) |
 | センサー見回しテスト | スマホの回転速度で滑らかに旋回する正距円筒パノラマ。上下視野角60度、左右は画面比率に追従 | [panorama-sensor.html](https://okuyamashin.github.io/some024/panorama-sensor.html) |
 | 黒部峡谷 センサー見回し | 自機非表示で飛行。機体姿勢から独立した視点を左右6倍・仰角0〜45度で操作 | [kurobe-sensor.html](https://okuyamashin.github.io/some024/kurobe-sensor.html) |
+| ASTRA | いまの太陽・月・惑星の位置を、星座の中を巡る3Dツアーと2D星図（ホロスコープ）で見せる天球図。画像保存つき | [astra-ii/](https://okuyamashin.github.io/some024/astra-ii/) |
 
 ブラウザの言語設定が日本語なら日本語で、それ以外なら英語で表示されます。URL の末尾に `?lang=en` か `?lang=ja` を付けると、言語を指定して開けます。
 
-インストールもビルドも不要です。どのページも HTML 1枚に CSS と JavaScript が収まっていて、3D 描画に [three.js](https://threejs.org/) r128 を CDN から読み込みます。
+インストールもビルドも不要です。どのページも HTML 1枚に CSS と JavaScript が収まっていて、3D 描画に [three.js](https://threejs.org/) r128 を CDN から読み込みます。ASTRA だけは例外で、`astra-ii/` フォルダの中の HTML と JavaScript で完結し、外部からは何も読み込みません。
 
 ---
 
@@ -173,6 +174,7 @@ explosion3d.html         3D 爆発ラボ
 kurobe3d.html            GUNSHIP - KUROBE（黒部峡谷フライト。標高と航空写真は地理院タイルから読み込む）
 yacht.html               ヨット帆走シミュレーター
 bezaisen.html            弁才船帆走シミュレーター
+astra-ii/                ASTRA（天球図）。index.html と天体計算（astro.js）・星表（catalog.js）・天球の描画（dome.js）、LICENSE.txt
 assets/
   salt-and-gunpowder-og.jpg  SNS 共有用の画像（1200×630）
   textures/                  木材・帆布のテクスチャ（CC0）と出典 SOURCES.json
@@ -189,6 +191,8 @@ GitHub Pages で、`main` ブランチの最上位フォルダをそのまま公
 ## クレジット
 
 - 3D 描画：[three.js](https://threejs.org/) r128（MIT License、cdnjs から読み込み）
+- ASTRA の天体計算：[Astronomy Engine](https://github.com/cosinekitty/astronomy)（Don Cross、MIT License。`astra-ii/astro.js`）
+- ASTRA の星表：[d3-celestial](https://github.com/ofrohn/d3-celestial) のヒッパルコス星表を加工（Olaf Frohn、BSD 3-Clause License。`astra-ii/catalog.js`、ライセンス文は `astra-ii/LICENSE.txt`）
 - フォント：Google Fonts（IM Fell English SC、Shippori Mincho、Zen Kaku Gothic New、Barlow Condensed）
 - テクスチャ：[Poly Haven](https://polyhaven.com/)（CC0）。ファイルごとの出典 URL・作者・SHA-256 は [assets/textures/SOURCES.json](assets/textures/SOURCES.json) にあります。
   - [wooden_planks](https://polyhaven.com/a/wooden_planks)：Charlotte Baglioni（撮影）、Dario Barresi（処理）
