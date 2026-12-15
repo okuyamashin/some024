@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title data-en="Kurobe Gorge Flight">黒部峡谷フライト</title>
+<title>GUNSHIP - KUROBE</title>
 <meta name="description" content="国土地理院の標高データから黒部峡谷の地形を作り、谷底を上って尾根の高さで戻る周回コースを飛ぶ3Dデモ。爆発と煙はそのまま。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--ink:#eef0f4;--dim:#a9b0bf;--glass:rgba(12,14,24,.74);--line:rgba(220,230,255,.14);--acc:#ffb347}
 *{box-sizing:border-box}
@@ -12,7 +15,10 @@ html,body{margin:0;height:100%;background:#0b0d16;color:var(--ink);font:14px/1.5
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
 #haze{position:fixed;inset:0;pointer-events:none;opacity:0;background:rgb(80,78,80)}
 .g{position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-#panel{right:16px;top:16px;width:256px;padding:10px 14px;max-height:calc(100% - 32px);overflow:auto}
+#brand{position:fixed;right:18px;top:10px;margin:0;font:400 30px/1 "Black Ops One",Impact,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.5);text-shadow:0 1px 6px rgba(0,0,0,.35);white-space:nowrap;pointer-events:none;user-select:none;z-index:2}
+#brand small{font-size:.62em;letter-spacing:.14em}
+#panel{right:16px;top:56px;width:256px;padding:10px 14px;max-height:calc(100% - 72px);overflow:auto}
+#panel:not([open]){width:auto}
 #panel summary{cursor:pointer;font-weight:700;list-style:none}
 #panel summary::before{content:"▸ ";color:var(--acc)}#panel[open] summary::before{content:"▾ "}
 #panel h2{margin:12px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--dim);font-weight:600}
@@ -27,6 +33,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crossh
 .tag{position:fixed;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;font-size:12px;letter-spacing:.1em;pointer-events:none}
 #pauseTag{top:50%;font-size:16px;padding:8px 22px;background:rgba(12,14,24,.7);border:1px solid var(--line);color:var(--ink)}
 #pauseBtn{right:16px;bottom:30px;padding:8px 16px;color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}#pauseBtn:hover{border-color:var(--acc)}#pauseBtn[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#1b1206}
+#muteBtn{right:16px;bottom:118px;width:42px;height:38px;padding:0;display:grid;place-items:center;color:var(--ink);cursor:pointer}#muteBtn:hover{border-color:var(--acc)}#muteBtn svg{width:22px;height:22px;display:block}#muteBtn[aria-pressed="true"]{color:#ff8a7a}
 #missileBtn{right:16px;bottom:74px;padding:8px 16px;color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}#missileBtn:hover{border-color:var(--acc)}#missileBtn:disabled{opacity:.45;cursor:default}
 #lock{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(255,90,60,.75);transform:rotate(45deg);pointer-events:none}#lock.on{border-color:#ff3c28;box-shadow:0 0 8px rgba(255,60,40,.8)}
 #slowTag{top:16px;background:rgba(255,179,71,.18);border:1px solid rgba(255,179,71,.5);color:var(--acc)}
@@ -40,11 +47,11 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crossh
 #mapWrap{left:16px;bottom:30px;padding:6px;line-height:0}#map{position:static;display:block;width:200px;height:auto;border-radius:6px;cursor:default}
 #credit{position:fixed;right:16px;bottom:8px;margin:0;font-size:11px;color:rgba(230,235,245,.8);text-shadow:0 1px 2px #000}#credit a{color:inherit}
 [hidden]{display:none!important}
-@media(max-width:640px){#pauseBtn{bottom:auto;top:130px;right:8px}#missileBtn{bottom:auto;top:174px;right:8px}#mapWrap{display:none!important}#hud{bottom:auto;top:96px;font-size:11px}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
+@media(max-width:640px){#pauseBtn{bottom:auto;top:130px;right:8px}#missileBtn{bottom:auto;top:174px;right:8px}#muteBtn{bottom:auto;top:218px;right:8px}#mapWrap{display:none!important}#hud{bottom:auto;top:96px;font-size:11px}#brand{top:9px;right:10px;font-size:15px}#panel{top:auto;bottom:30px;right:8px;width:226px;max-height:55%}#panel:not([open]){width:auto}}
 #flightShare{left:16px;top:16px;width:220px;padding:10px 12px;z-index:3;max-height:calc(100% - 270px);overflow:auto;font-size:12px}
 #flightShare summary{cursor:pointer;font-weight:700}#flightShare p{margin:7px 0;color:var(--dim)}#flightUrl{color:var(--ink);overflow-wrap:anywhere;display:block}#flightQr{display:block;background:white;padding:8px;margin:8px 0;width:184px;line-height:0}#flightQr:empty{display:none}#flightQr svg{display:block;width:168px;height:168px}#flightUrlText{font-size:10px}#flightUrl[hidden]{display:none}#qrToggle{width:100%;margin:4px 0;padding:6px;background:#263448;border:1px solid #8293aa;border-radius:7px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
 @media(max-width:640px){#flightShare{left:8px;top:8px;width:210px;max-height:55%}}
-#audioControls{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}#muteBtn{width:100%;padding:8px;background:#263448;border:1px solid #8293aa;border-radius:7px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}#muteBtn[aria-pressed="false"]{background:#4b341c;border-color:var(--acc)}#audioState{font-size:11px;color:var(--dim);margin:6px 0}#audioControls .row{margin:8px 0}#audioControls output{width:40px}#audioControls label{width:90px;font-size:11px;flex-shrink:0}#audioControls input{width:60px;min-width:0}
+#audioControls{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}#audioState{font-size:11px;color:var(--dim);margin:6px 0}#audioControls .row{margin:8px 0}#audioControls output{width:40px}#audioControls label{width:90px;font-size:11px;flex-shrink:0}#audioControls input{width:60px;min-width:0}
 .flybyPreview{width:100%;padding:6px;border:1px solid var(--line);border-radius:7px;background:#263448;color:var(--ink);font:inherit;font-size:11px;cursor:pointer}
 .flybyPreview:disabled{opacity:.55;cursor:default}
 </style>
@@ -52,11 +59,11 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crossh
 <body>
 <canvas id="c" aria-label="黒部峡谷の地形を飛ぶ3Dデモ" data-en-aria-label="3D flight over the Kurobe Gorge terrain"></canvas>
 <div id="haze"></div>
-<details id="panel" class="g" open>
+<h1 id="brand">GUNSHIP <small>- KUROBE</small></h1>
+<details id="panel" class="g">
  <summary data-en="Explosion settings">爆発の設定</summary>
  <section id="audioControls">
   <h2 data-en="Sound">サウンド</h2>
-  <button id="muteBtn" type="button" aria-pressed="true" data-en="Muted — click to unmute">ミュート中（クリックで解除）</button>
   <p id="audioState" role="status" data-en="Sound starts only after you unmute.">ミュートを解除するまで音は鳴りません。</p>
   <div class="row"><label for="masterVolume" data-en="Master">全体音量</label><input id="masterVolume" type="range" min="0" max="100" value="55"><output id="masterVolumeV" for="masterVolume">55%</output></div>
   <div class="row"><label for="engineVolume" data-en="Engine">自機エンジン</label><input id="engineVolume" type="range" min="0" max="100" value="70"><output id="engineVolumeV" for="engineVolume">70%</output></div>
@@ -130,6 +137,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crossh
 </details>
 <div id="slowTag" class="tag" hidden>SLOW ×0.2</div>
 <div id="pauseTag" class="tag" hidden data-en="PAUSED">一時停止中</div>
+<button id="muteBtn" class="g" type="button" aria-pressed="true" aria-label="ミュート中（クリックで解除）" title="ミュート中（クリックで解除）" data-en-aria-label="Muted — click to unmute" data-en-title="Muted — click to unmute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6"/></svg></button>
 <button id="pauseBtn" class="g" type="button" aria-pressed="false" data-en="❚❚ Pause (P)">❚❚ ポーズ（P）</button>
 <button id="missileBtn" class="g" type="button" data-en="Missile (M)">ミサイル（M）</button>
 <div id="lock" hidden></div>
@@ -1529,7 +1537,9 @@ $('bossFlybyPreview').addEventListener('click',()=>engineAudio.previewFlyby('bos
 function refreshAudioUI(){
  refreshFlybyPreview();
  $('muteBtn').setAttribute('aria-pressed',String(engineAudio.muted));
- $('muteBtn').textContent=engineAudio.muted?tr('ミュート中（クリックで解除）','Muted — click to unmute'):tr('音声オン（クリックでミュート）','Sound on — click to mute');
+ {const b=$('muteBtn'),m=engineAudio.muted,label=m?tr('ミュート中（クリックで解除）','Muted — click to unmute'):tr('音声オン（クリックでミュート）','Sound on — click to mute');
+  b.setAttribute('aria-label',label);b.title=label;
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>'+(m?'<path d="M16 9l6 6M22 9l-6 6"/>':'<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>')+'</svg>';}
  $('audioState').textContent=engineAudio.error||(engineAudio.muted?tr('ミュートを解除するまで音は鳴りません。','Sound starts only after you unmute.'):paused||document.hidden?tr('ポーズ中は音声も停止します。','Audio is paused.'):tr('音声オン。各音量を個別に調整できます。','Sound on. Adjust each volume below.'));
 }
 $('muteBtn').addEventListener('click',async()=>{

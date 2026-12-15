@@ -11,7 +11,7 @@
 | 弁才船 | 江戸時代の木造和船を横帆と櫓で走らせるシミュレーター | [bezaisen.html](https://okuyamashin.github.io/some024/bezaisen.html) |
 | 2D 爆発ラボ | シューティングゲーム風の爆発・煙を層ごとに観察するデモ | [explosion2d.html](https://okuyamashin.github.io/some024/explosion2d.html) |
 | 3D 爆発ラボ | 奥へ飛びながら撃ち、爆発の横や煙の中を通り抜ける3Dデモ | [explosion3d.html](https://okuyamashin.github.io/some024/explosion3d.html) |
-| 黒部峡谷フライト | 国土地理院の標高データと航空写真で作った実在の黒部峡谷を、谷底と高い所を巡回して飛ぶ3Dデモ | [kurobe3d.html](https://okuyamashin.github.io/some024/kurobe3d.html) |
+| GUNSHIP - KUROBE | 国土地理院の標高データと航空写真で作った実在の黒部峡谷を、谷底と高い所を巡回して飛ぶ3Dデモ | [kurobe3d.html](https://okuyamashin.github.io/some024/kurobe3d.html) |
 | センサー見回しテスト | スマホの回転速度で滑らかに旋回する正距円筒パノラマ。上下視野角60度、左右は画面比率に追従 | [panorama-sensor.html](https://okuyamashin.github.io/some024/panorama-sensor.html) |
 | 黒部峡谷 センサー見回し | 自機非表示で飛行。機体姿勢から独立した視点を左右6倍・仰角0〜45度で操作 | [kurobe-sensor.html](https://okuyamashin.github.io/some024/kurobe-sensor.html) |
 
@@ -108,7 +108,7 @@
 - **描き方**：火と閃光は常にカメラを向く板（ビルボード）を加算合成で、煙は奥から手前の順に並べ替えて通常の合成で描き、太陽の向きで陰影をつけています。カメラの直前に来た板はふっと消えるので、煙を通り抜けても板の縁が見えません。
 - その他：速さ（20〜140 m/s）、クリックした方向の前方で爆発、種類・色・大きさ・層の切り替え、スロー再生、画面の揺れは 2D 版と同じです。約28秒ごとにボスが前方に現れます。
 
-## 黒部峡谷フライト（kurobe3d.html）
+## GUNSHIP - KUROBE（kurobe3d.html）
 
 3D 爆発ラボの機体・敵機・爆発・煙を、実在の地形の上に持ってきたものです。開くと国土地理院の標高タイルを読み込み、宇奈月から欅平までの黒部峡谷を組み立てます。
 
@@ -168,7 +168,7 @@ brigantine-fx.js         決闘の爆発・砲煙・炎上の黒煙・水しぶ�
 lang.js                  表示言語の切り替え（日本語／英語）
 explosion2d.html         2D 爆発ラボ
 explosion3d.html         3D 爆発ラボ
-kurobe3d.html            黒部峡谷フライト（標高と航空写真は地理院タイルから読み込む）
+kurobe3d.html            GUNSHIP - KUROBE（黒部峡谷フライト。標高と航空写真は地理院タイルから読み込む）
 yacht.html               ヨット帆走シミュレーター
 bezaisen.html            弁才船帆走シミュレーター
 assets/
