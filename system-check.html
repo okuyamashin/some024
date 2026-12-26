@@ -155,24 +155,45 @@ async function speak(text,cls='say'){
   const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.95;const v=pickVoice();if(v)u.voice=v;
   // Android の Chrome では onend が来ないことがあるので、文の長さから見積もった時間で打ち切る
   let ended=false;const end=()=>{if(ended)return;ended=true;clearTimeout(guard);light('');r();};
-  const guard=setTimeout(end,2500+text.length*90);
+  const guard=setTimeout(()=>{speechSynthesis.cancel();end();},2500+text.length*90);
   light('speak');u.onend=u.onerror=end;speechSynthesis.speak(u);});
 }
 
 // ---- 音声認識：1回聞き取り、候補の文をすべて返す ----
 // スマホ（特に Android の Chrome）はページがマイクを開いたままだと音声認識が聞き取れないので、
 // 聞く前にメーター用のマイクを閉じる。読み上げの残響を拾わないよう少し間も空ける。
-async function listenOnce(){
+// ランプと合図の音は、マイクが実際に音を拾い始めてから出す（早く話して頭が切れるのを防ぐ）。
+// quick(文) が true を返したら、確定を待たずに途中の結果で切り上げる。
+// cancel.stop() で外から止められる（ボタンが押されたとき）。
+async function listenOnce(quick,cancel={}){
  if(stream)closeMic();
  await wait(250);
+ if(cancel.on)return {alts:[],heard:'',error:null,cancelled:true};
  return new Promise(r=>{
-  const rec=new Recognition();rec.lang='en-US';rec.interimResults=false;rec.continuous=false;rec.maxAlternatives=3;
-  let alts=[],error=null;
-  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)alts=[...e.results[i]].map(a=>a.transcript.trim()).filter(Boolean);};
+  const rec=new Recognition();rec.lang='en-US';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=8;
+  let alts=[],interim=[],error=null,ready=false,done=false,readyTimer=0,limit=0;
+  const finish=extra=>{if(done)return;done=true;clearTimeout(readyTimer);clearTimeout(limit);light('');
+   // 確定した結果が来ないまま終わったら、途中の結果を使う
+   const got=alts.length?alts:interim;r({alts:got,heard:got[0]||'',error:got.length?null:error,...extra});};
+  const halt=()=>{try{rec.abort();}catch{}};
+  const onReady=()=>{if(ready||done)return;ready=true;light('listen');print('Speak now…');tone([1318.5],0,.09,'sine',.06);};
+  rec.onaudiostart=onReady;
+  rec.onstart=()=>{readyTimer=setTimeout(onReady,600);};   // audiostart が来ないブラウザ用
+  rec.onresult=e=>{
+   if(done)return;
+   const res=[...e.results],last=res[res.length-1];
+   const head=res.slice(0,-1).map(x=>x[0].transcript.trim()).join(' ');
+   const texts=[...last].map(a=>(head+' '+a.transcript).trim()).filter(Boolean);
+   if(last.isFinal)alts=texts;else if(texts.length)interim=texts;
+   const hit=quick&&texts.find(quick);
+   if(hit){alts=[hit];finish();halt();}
+  };
   rec.onerror=e=>{error=e.error;};
-  rec.onend=()=>{light('');r({alts,heard:alts[0]||'',error});};
-  light('listen');print('Listening…');
-  try{rec.start();}catch(e){light('');r({alts:[],heard:'',error:e.message});}
+  rec.onend=()=>finish();
+  cancel.stop=()=>{finish({cancelled:true});halt();};
+  // 終了の通知が来ない端末で止まったままにならないように
+  limit=setTimeout(()=>{try{rec.stop();}catch{}limit=setTimeout(()=>{finish();halt();},1500);},12000);
+  try{rec.start();}catch(e){error=e.message;finish();}
  });
 }
 
@@ -181,10 +202,17 @@ async function listenOnce(){
 // 撤退の判定を先にするので「go back」は撤退になる。
 const OK_RE=/\b(ok|okay|o\.?k\.?|okey|oh ?kay|go|go ahead|yes|yeah|yep|move on|advance|proceed)\b|オーケー|おーけー|ＯＫ/i;
 // retreat は「treat」「re treat」「we treat」などに聞き間違えられやすいので広めに受ける
-const RETREAT_RE=/\b(retreat|retreats|re ?treat|we treat|treat|retrieve|return|go back|go home|come home|head home|pull back|withdraw)\b|リトリート/i;
-const isOk=t=>OK_RE.test(t)&&!RETREAT_RE.test(t)?true:null;   // 「go back」で投下などが進まないように
+const RETREAT_RE=/\b(retreat|retreats|retreating|retreated|re ?treat|we treat|treat|re ?tweet|retrieve|return|go back|go home|come home|head home|pull back|withdraw)\b|リトリート/i;
+// 答えが1つしかない場面だけで受ける、よくある聞き間違いと言い換え。
+// 「OK か retreat か」を選ぶ場面では取り違えると困るので使わない。
+const LOOSE_OK_RE=/\b(k|kay|oke|oak|hokay|alright|all right|sure|roger|copy|affirmative|confirm|confirmed|accept)\b/i;
+const LOOSE_RETREAT_RE=/\b(repeat|repeats|defeat|receipt|treaty|treats|tree|street|re ?trick|lit?tle treat)\b/i;
+const NOT_RE=/\b(no|not|don'?t|never)\b/i;
+// 途中の結果で切り上げてよい、はっきりした言葉。「go」は「go back」の途中かもしれないので入れない。
+const QUICK_RE=/\b(ok|okay|retreat)\b/i;
+const isOk=t=>(OK_RE.test(t)||LOOSE_OK_RE.test(t)&&!NOT_RE.test(t))&&!RETREAT_RE.test(t)?true:null;   // 「go back」で投下などが進まないように
 const okOrRetreat=t=>RETREAT_RE.test(t)?'retreat':OK_RE.test(t)?'ok':null;
-const onlyRetreat=t=>RETREAT_RE.test(t)?'retreat':null;
+const onlyRetreat=t=>RETREAT_RE.test(t)||LOOSE_RETREAT_RE.test(t)&&!NOT_RE.test(t)?'retreat':null;
 function yesNo(t){
  if(/\b(no|nope|negative|wrong|incorrect|not)\b/i.test(t))return false;
  if(/\b(yes|yeah|yep|yup|correct|right|affirmative|ok|okay|sure|that's it)\b/i.test(t))return true;
@@ -204,15 +232,18 @@ function parseName(t){
 
 // ---- 手入力の予備（音声認識が使えない・聞き取れないとき） ----
 // kind: name / yesno は文字入力、ok / choice / retreat はボタン。
-function manual(kind){
+// live を渡すと、声を聞いている間に並べて出すボタンになる（🎤 Talk なし。live.close() で片付ける）。
+function manual(kind,live){
  return new Promise(r=>{
   const f=$('manualForm'),inp=$('manualText');
   const typed=kind==='name'||kind==='yesno';
   f.hidden=false;inp.hidden=!typed;$('manualSend').hidden=!typed;
   $('manualOk').hidden=!(kind==='ok'||kind==='choice');$('manualRetreat').hidden=!(kind==='choice'||kind==='retreat');
-  $('manualTalk').hidden=!Recognition;
+  $('manualTalk').hidden=!Recognition||!!live;
   inp.value='';inp.placeholder=kind==='name'?'Type your code name':'yes / no';if(typed)inp.focus();
-  const finish=v=>{f.hidden=true;f.onsubmit=e=>e.preventDefault();$('manualOk').onclick=$('manualRetreat').onclick=$('manualTalk').onclick=null;if(v!==TALK)print('Input: “'+v+'”','heard');r(v);};
+  const close=()=>{f.hidden=true;f.onsubmit=e=>e.preventDefault();$('manualOk').onclick=$('manualRetreat').onclick=$('manualTalk').onclick=null;};
+  if(live)live.close=close;
+  const finish=v=>{close();if(v!==TALK)print('Input: “'+v+'”','heard');r(v);};
   f.onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(v)finish(v);};
   $('manualOk').onclick=()=>finish('ok');$('manualRetreat').onclick=()=>finish('retreat');$('manualTalk').onclick=()=>finish(TALK);
  });
@@ -222,8 +253,10 @@ function manual(kind){
 let voiceBroken=false;
 const TALK='\u0000talk';
 // 1回聞いて読み取る。エラーは内容を画面に出す（スマホで原因を見るため）。
-async function hearAndParse(parse){
- const r=await listenOnce();
+async function hearAndParse(parse,kind,cancel){
+ const spoken=kind==='name'||kind==='yesno';   // 続きがありうる答えは確定まで待つ
+ const r=await listenOnce(spoken?null:t=>QUICK_RE.test(t)&&parse(t)!==null,cancel);
+ if(r.cancelled)return {};
  if(r.heard)print('Heard: “'+r.heard+'”','heard');
  for(const a of r.alts){const v=parse(a);if(v!==null)return {v};}
  const msg={'not-allowed':'Voice recognition was blocked (permission).','service-not-allowed':'Voice recognition is not allowed here.','network':'Voice recognition needs an internet connection.',
@@ -234,17 +267,27 @@ async function hearAndParse(parse){
 }
 async function ask(prompt,retry,parse,kind,cls){
  await speak(prompt,cls);
- for(let i=0;i<MAX_TRIES&&Recognition&&!voiceBroken;i++){
-  const h=await hearAndParse(parse);
-  if('v' in h)return h.v;
-  if(h.fatal){voiceBroken=true;print('Use the buttons, or tap 🎤 Talk to try your voice again.','bad');break;}
-  if(i<MAX_TRIES-1)await speak(retry);
+ if(Recognition&&!voiceBroken){
+  // OK / Retreat で答える場面では、聞いている間もボタンを出しておく
+  const cancel={},live={},tapped=kind==='name'||kind==='yesno'?new Promise(()=>{}):manual(kind,live).then(v=>({v:parse(v)}));
+  const byVoice=async()=>{
+   for(let i=0;i<MAX_TRIES&&!cancel.on;i++){
+    const h=await hearAndParse(parse,kind,cancel);
+    if('v' in h||cancel.on)return h;
+    if(h.fatal){voiceBroken=true;print('Use the buttons, or tap 🎤 Talk to try your voice again.','bad');break;}
+    if(i<MAX_TRIES-1)await speak(retry);
+   }
+   return {};
+  };
+  const h=await Promise.race([byVoice(),tapped]);
+  cancel.on=true;live.close?.();
+  if('v' in h){cancel.stop?.();window.speechSynthesis?.cancel();return h.v;}
  }
  if(!Recognition&&!voiceBroken){print('Voice recognition is not available in this browser. Use the buttons instead.','bad');voiceBroken=true;}
  // ボタン・文字入力。🎤 Talk を押せば、タップの直後にもう一度声で聞く
  for(;;){
   const m=await manual(kind);
-  if(m===TALK){const h=await hearAndParse(parse);if('v' in h)return h.v;continue;}
+  if(m===TALK){const h=await hearAndParse(parse,kind);if('v' in h)return h.v;continue;}
   const v=parse(m);if(v!==null)return v;print('Please try again.','bad');
  }
 }
